@@ -72,23 +72,29 @@ def _sha(path):
 
 @pytest.fixture
 def folders(tmp_path):
+    return _folders(tmp_path, DESTINATIONS, LISTINGS, LISTING_FILE_ROWS)
+
+
+LISTING_FILE_ROWS = [
+    {"kind": "see", "country_iso": "IN"},
+    {"kind": "see", "country_iso": "IN"},
+    {"kind": "do", "country_iso": "IN"},
+    {"kind": "see", "country_iso": "IN"},
+    {"kind": "see", "country_iso": "IN"},  # a see listing with no facts row: coverage counts it
+    {"kind": "eat", "country_iso": "IN"},
+    {"kind": "see", "country_iso": "FR"},
+]
+
+
+def _folders(tmp_path, destinations, listing_facts, rows):
     enrich = write_enrich_output(
         tmp_path / "enrich" / "20261101",
-        destinations=DESTINATIONS,
-        listings=LISTINGS,
+        destinations=destinations,
+        listings=listing_facts,
         country_filter=None,
     )
     listings = tmp_path / "listings" / "20261101"
     listings.mkdir(parents=True)
-    rows = [
-        {"kind": "see", "country_iso": "IN"},
-        {"kind": "see", "country_iso": "IN"},
-        {"kind": "do", "country_iso": "IN"},
-        {"kind": "see", "country_iso": "IN"},
-        {"kind": "see", "country_iso": "IN"},  # a see listing with no facts row: coverage counts it
-        {"kind": "eat", "country_iso": "IN"},
-        {"kind": "see", "country_iso": "FR"},
-    ]
     (listings / "listings.jsonl").write_text(
         "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
     )
@@ -423,3 +429,95 @@ def test_a_busy_category_search_flags_the_subject_and_the_run_still_finishes(
     assert result.totals["categories_busy"] == 1
     assert "category_search_busy 1" in result.summary()
     assert "categories busy: 1" in (result.output_dir / "report.md").read_text("utf-8")
+
+
+# --- the category search also runs when the item's own image cannot be chosen (owner 2026-11-29) --
+
+
+def _only(files, claims, categories=None):
+    return {
+        "destinations": [dest(1, "Paris", "Q1", iso="FR")],
+        "claims": claims,
+        "files": files,
+        "categories": categories or {"Paris": ["File:Paris 1.jpg"]},
+    }
+
+
+def _searched(client, tmp_path, case):
+    folders = _folders(tmp_path, case["destinations"], [], [{"kind": "see", "country_iso": "FR"}])
+    search_seen = []
+    mock(
+        files=case["files"],
+        categories=case["categories"],
+        claims=case["claims"],
+        search_seen=search_seen,
+    )
+    result = run(client, folders, tmp_path)
+    searched = [q.split('deepcat:"', 1)[1].split('"', 1)[0] for q in search_seen]
+    return searched, rows_of(result)
+
+
+PARIS = {"Q1": {"P18": [string_claim("Paris.jpg")], "P373": [string_claim("Paris")]}}
+CATEGORY_FILE = {"File:Paris 1.jpg": commons_file(marks=MARKED)}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        commons_file(width=6000, height=1500),  # a panorama past the 3:1 fallback
+        commons_file(width=400, height=300),  # under the size gate
+        commons_file(mime="image/gif"),  # not a photo type
+    ],
+    ids=["too-wide", "too-small", "not-a-photo"],
+)
+@respx.mock
+def test_category_is_searched_when_the_p18_would_be_dropped_by_selection(client, tmp_path, bad):
+    searched, rows = _searched(
+        client, tmp_path, _only({"File:Paris.jpg": bad, **CATEGORY_FILE}, PARIS)
+    )
+    assert searched == ["Paris"]
+    assert {r["commons_file"] for r in rows} == {"Paris.jpg", "Paris 1.jpg"}
+
+
+@respx.mock
+def test_category_is_searched_when_the_p18_is_named_like_a_map(client, tmp_path):
+    claims = {"Q1": {"P18": [string_claim("Paris map.jpg")], "P373": [string_claim("Paris")]}}
+    searched, _ = _searched(
+        client, tmp_path, _only({"File:Paris map.jpg": commons_file(), **CATEGORY_FILE}, claims)
+    )
+    assert searched == ["Paris"]
+
+
+@respx.mock
+def test_a_slightly_wide_p18_does_not_stop_the_category_search_and_stays_a_candidate(
+    client, tmp_path
+):
+    # 2.8:1 is only a last resort, so a better candidate is still looked for
+    wide = commons_file(width=2800, height=1000)
+    searched, rows = _searched(
+        client, tmp_path, _only({"File:Paris.jpg": wide, **CATEGORY_FILE}, PARIS)
+    )
+    assert searched == ["Paris"]
+    assert "Paris.jpg" in {r["commons_file"] for r in rows}
+
+
+@respx.mock
+def test_a_good_p18_still_skips_the_category_search(client, tmp_path):
+    searched, _ = _searched(client, tmp_path, _only({"File:Paris.jpg": commons_file()}, PARIS))
+    assert searched == []
+
+
+@respx.mock
+def test_one_good_image_among_several_p18_skips_the_category_search(client, tmp_path):
+    claims = {
+        "Q1": {
+            "P18": [string_claim("Paris.jpg"), string_claim("Paris tiny.jpg")],
+            "P373": [string_claim("Paris")],
+        }
+    }
+    files = {
+        "File:Paris.jpg": commons_file(),
+        "File:Paris tiny.jpg": commons_file(width=300, height=200),
+    }
+    searched, _ = _searched(client, tmp_path, _only(files, claims))
+    assert searched == []
