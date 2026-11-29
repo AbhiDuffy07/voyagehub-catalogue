@@ -49,6 +49,11 @@ class Place(_Model):
     long: float | None
     summary: Text | None
     photo: Photo | None
+    # Track 3, optional and additive (schema_version stays 1; the app ignores keys it does not know)
+    category: str | None = None  # id from config/categories.toml
+    category_secondary: str | None = None
+    wikidata: str | None = None  # the place's QID when known, so a renamed place can be matched
+    previous_keys: list[str] = Field(default_factory=list)  # keys this place had before a merge
 
 
 class Stop(_Model):

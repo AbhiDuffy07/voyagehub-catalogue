@@ -323,6 +323,11 @@ def _parser() -> argparse.ArgumentParser:
             "where derive-timezone wrote (the world run is used when there is no country run)",
         ),
         ("--prices-dir", "out/prices", "where price-bands wrote"),
+        (
+            "--enrich-dir",
+            "out/enrich",
+            "where enrich-wikidata wrote (Wikidata classes and ids for place categories)",
+        ),
     ):
         publish.add_argument(flag, type=Path, default=Path(default), help=help_text)
     publish.add_argument(
@@ -683,6 +688,17 @@ def _publish_static(args: argparse.Namespace) -> None:
     zones = args.timezones_dir / folder
     if not (zones / "manifest.json").is_file():
         zones = args.timezones_dir / args.dump_date
+    enrich = args.enrich_dir / folder
+    if not (enrich / "manifest.json").is_file():
+        # Not silent: without Wikidata facts a place is categorised by its name only and has no
+        # Wikidata id, which is a weaker site than a full run produces.
+        print(
+            "no Wikidata facts found (run enrich-wikidata, or pass --enrich-dir): categories use "
+            "names only and no Wikidata ids are published"
+        )
+        enrich_folder = None
+    else:
+        enrich_folder = enrich
     result = run_publish_static(
         readiness_folder=args.readiness_dir / folder,
         listings_folder=args.listings_dir / folder,
@@ -697,6 +713,7 @@ def _publish_static(args: argparse.Namespace) -> None:
         today=datetime.now(UTC).date(),
         country_iso=args.country,
         nearby_folder=_nearby_folder(args, folder),
+        enrich_folder=enrich_folder,
     )
     print(result.summary())
     print(f"site: {result.site_dir}")

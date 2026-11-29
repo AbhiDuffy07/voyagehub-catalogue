@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from catalogue.blocks.inputs import _point
+from catalogue.errors import PipelineError
+from catalogue.publish.categories import Categories, load_categories
 from catalogue.publish.getting_around import (
     ContentRules,
     apps_for,
@@ -71,8 +73,15 @@ class Upstream:
     hero_rules: HeroRules = field(default_factory=load_hero_rules)
     content_rules: ContentRules = field(default_factory=load_content_rules)
     summary_rules: SummaryRules = field(default_factory=load_summary_rules)
+    facts: dict[tuple[int, int], dict[str, Any]] = field(
+        default_factory=dict
+    )  # Wikidata, by listing
+    categories: Categories = field(default_factory=load_categories)
 
 
+_QID = re.compile(r"^Q[1-9][0-9]*$")
+_BAD_KEY = re.compile(r"[/\x00-\x1f\x7f-\x9f]")
+MAX_KEY_CHARS = 200
 _DISAMBIGUATOR = re.compile(r"\s*\([^()]*\)$")
 
 
@@ -174,15 +183,38 @@ def _place(listing: dict[str, Any], up: Upstream, is_stop: bool) -> dict[str, An
     photo = photo_of(up.photos.get(key), up.counts, up.hero_rules)
     if photo is None and not is_stop:
         return None  # a photographed place, as readiness counts it, or a block stop
+    place_key = listing["listing_key"]
+    if (
+        not isinstance(place_key, str)
+        or not 1 <= len(place_key) <= MAX_KEY_CHARS
+        or _BAD_KEY.search(place_key)
+    ):
+        # The app saves a place by this key and refuses these; a key is never changed, so stop.
+        raise PipelineError(
+            "a place key does not meet the app's rules (1 to 200 characters, no '/', no control "
+            "characters); fix the listing that makes it"
+        )
     point = _point(listing.get("lat"), listing.get("long"))
+    facts = up.facts.get((listing["page_id"], listing["ordinal"]), {})
+    category = up.categories.classify(facts.get("instance_of"), listing["name"])
+    qid = facts.get("wikidata_id")
+    if not (isinstance(qid, str) and _QID.match(qid)):
+        qid = None
+    up.counts["places"] += 1
+    up.counts["places_with_category" if category.primary else "places_without_category"] += 1
+    up.counts["places_with_wikidata"] += qid is not None
     return {
-        "key": listing["listing_key"],
+        "key": place_key,
         "name": listing["name"].strip(),
         "kind": listing.get("kind"),
         "lat": point[0] if point else None,
         "long": point[1] if point else None,
         "summary": text_of(up.summaries.get(key), up.counts, up.summary_rules),
         "photo": photo,
+        "category": category.primary,
+        "category_secondary": category.secondary,
+        "wikidata": qid,
+        "previous_keys": [],
     }
 
 
