@@ -13,6 +13,11 @@ name: pipeline
 # once and 200 a minute, honours maxlag and Retry-After). The `out/` folder is handed from job to job
 # as a one-day artifact. Single-country runs use the same jobs.
 #
+# Short path: `start_at = build` skips the five network jobs and runs only the build job, on the
+# `out-nearby` artifact of an earlier run (`from_run`, a pipeline run on main whose artifact is still
+# online; it is kept 7 days). Use it when only the offline stages changed (photo selection, readiness,
+# the static site, categories, names); anything that needs new data from Wikimedia needs `fetch`.
+#
 # Every job uses the `production` environment, which holds the secrets and is restricted to the main
 # branch, so a workflow edited on another branch cannot read them. This repo is public: the logs
 # show only counts and PipelineError messages, so never add `set -x`, `env`, or an echo of a secret.
@@ -39,6 +44,19 @@ on:
         required: true
         default: "main"
         type: string
+      start_at:
+        description: "fetch = the whole chain; build = only the build job, on an earlier run's out-nearby"
+        required: true
+        default: "fetch"
+        type: choice
+        options:
+          - fetch
+          - build
+      from_run:
+        description: "start_at = build only: id of the earlier pipeline run (on main) to take out-nearby from"
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
@@ -54,10 +72,13 @@ env:
   # The folder name the jobs write: the dump date, plus -CC for one country. ALL has no suffix.
   FOLDER: ${{ inputs.country == 'ALL' && inputs.dump_date || format('{0}-{1}', inputs.dump_date, inputs.country) }}
   PAGES_BRANCH: ${{ inputs.pages_branch }}
+  START_AT: ${{ inputs.start_at }}
+  FROM_RUN: ${{ inputs.from_run }}
   PYTHONUNBUFFERED: "1"
 
 jobs:
   fetch:
+    if: inputs.start_at == 'fetch'
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     environment: production
@@ -108,6 +129,7 @@ jobs:
 
   enrich:
     needs: fetch
+    if: inputs.start_at == 'fetch'
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     environment: production
@@ -147,6 +169,7 @@ jobs:
 
   summaries:
     needs: enrich
+    if: inputs.start_at == 'fetch'
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     environment: production
@@ -186,6 +209,7 @@ jobs:
 
   photos:
     needs: summaries
+    if: inputs.start_at == 'fetch'
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     environment: production
@@ -225,6 +249,7 @@ jobs:
 
   nearby:
     needs: photos
+    if: inputs.start_at == 'fetch'
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     environment: production
@@ -306,11 +331,14 @@ jobs:
           path: |
             out
             !out/cache
-          retention-days: 1
+          # 7 days so a later run can start at build (about 250 MB for a world run on 2026-11-27).
+          retention-days: 7
           if-no-files-found: error
 
   build:
     needs: nearby
+    # Runs after a full chain, or alone when start_at = build (nearby is then skipped, not failed).
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     environment: production
@@ -326,10 +354,30 @@ jobs:
       - name: Install the pinned dependencies
         run: python -m pip install -r requirements.txt
 
+      - name: Check the inputs
+        run: |
+          [[ "$DUMP_DATE" =~ ^[0-9]{8}$ ]] || { echo "dump_date must be eight digits"; exit 1; }
+          [[ "$COUNTRY" =~ ^([A-Z]{2}|ALL)$ ]] || { echo "country must be two capital letters or ALL"; exit 1; }
+
+      - name: Check the earlier run (start_at = build)
+        if: inputs.start_at == 'build'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$FROM_RUN" =~ ^[0-9]{1,15}$ ]] || { echo "from_run must be a run id (digits only)"; exit 1; }
+          info=$(gh run view "$FROM_RUN" --json workflowName,headBranch --jq '.workflowName + " " + .headBranch')             || { echo "run $FROM_RUN could not be read"; exit 1; }
+          [ "$info" = "pipeline main" ]             || { echo "run $FROM_RUN is not a pipeline run on main"; exit 1; }
+
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: out-nearby
           path: out
+          run-id: ${{ inputs.start_at == 'build' && inputs.from_run || github.run_id }}
+          github-token: ${{ github.token }}
+
+      - name: The artifact must be this run's dump and country
+        run: |
+          test -d "out/photos/$FOLDER"             || { echo "out-nearby has no photos for $FOLDER: wrong dump_date or country for that run"; exit 1; }
 
       - name: Select photos, time zones, blocks, checks and prices (offline)
         run: |

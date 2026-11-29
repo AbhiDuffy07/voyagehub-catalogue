@@ -158,3 +158,34 @@ def test_nearby_gets_the_job_start_time():
     line = next(ln for ln in nearby.splitlines() if "python -m catalogue nearby " in ln)
     assert started < nearby.index(line)
     assert '--started-at "$JOB_STARTED"' in line
+
+
+# --- the short path: start_at = build (owner, 2026-11-29) -----------------------------------------
+
+
+def test_start_at_build_skips_the_five_network_jobs_and_keeps_the_build_job():
+    blocks = job_blocks()
+    for job in JOBS[:-1]:
+        assert re.search(r"^    if: inputs\.start_at == 'fetch'$", blocks[job], flags=re.M), job
+    # build runs after a full chain and alone when nearby was skipped, never after a failure
+    assert "if: ${{ !cancelled() && !failure() }}" in blocks["build"]
+
+
+def test_the_build_job_reads_out_nearby_from_the_chosen_run_and_checks_it():
+    build = job_blocks()["build"]
+    assert "run-id: ${{ inputs.start_at == 'build' && inputs.from_run || github.run_id }}" in build
+    assert "github-token: ${{ github.token }}" in build
+    assert r"^[0-9]{1,15}$" in build  # from_run is digits only
+    assert '"$info" = "pipeline main"' in build  # a pipeline run on main, nothing else
+    assert 'test -d "out/photos/$FOLDER"' in build  # the artifact is this dump and country
+
+
+def test_out_nearby_is_kept_seven_days_and_the_others_one_day():
+    for name, days in (("out-nearby", 7), ("out-fetch", 1), ("out-photos", 1)):
+        match = re.search(rf"name: {name}\n(?:.*\n)*?\s+retention-days: (\d+)", TEXT)
+        assert match and int(match.group(1)) == days, name
+
+
+def test_the_new_inputs_are_declared_with_safe_defaults():
+    assert re.search(r"start_at:\n(?:.*\n)*?\s+default: \"fetch\"\n\s+type: choice", TEXT)
+    assert re.search(r"from_run:\n(?:.*\n)*?\s+default: \"\"", TEXT)
