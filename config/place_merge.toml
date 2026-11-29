@@ -1,0 +1,24 @@
+# Merging duplicate places inside one city (Track 3, PR b2). Nothing here is country-specific.
+#
+# The same real place often appears as several Wikivoyage listings ("The Louvre", "Musée du
+# Louvre", "Louvre Palace"). The survivor (the one with a photo, then a summary, then the first in
+# listing order) keeps its key; the other keys go to its `previous_keys`, so a place a person saved
+# under an old key can still be found.
+#
+# Two places are the same when they share a Wikidata id AND one name holds all the words of the
+# other ("Louvre" in "Musée du Louvre"), or when they have the same name (compared without case,
+# accents, punctuation or a leading article) and are close together. A name match never merges two
+# places whose Wikidata ids differ. A merge never joins two different Wikidata ids, even through a
+# third place without one.
+#
+# Why the names must agree for a shared Wikidata id: one item is often linked to a neighbouring
+# town, or to a sibling part of one place (two groups of temples, a winter garden inside a park).
+# Two spellings of one name ("Hutheesing" and "Hathisingh") are therefore left as two places: a
+# missed duplicate shows twice, as it does today, a wrong merge would hide a real place.
+# Known remaining risk: "Aarhus University" and "Aarhus University Park" share an id and agree.
+# Set `by_wikidata = false` to merge on names only.
+
+by_wikidata = true
+wikidata_max_km = 1.0   # same id farther apart than this is a wrong link, not a duplicate
+by_name = true
+name_max_km = 0.15      # same name and 150 m or less apart (both need coordinates)

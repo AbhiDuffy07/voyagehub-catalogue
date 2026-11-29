@@ -88,6 +88,10 @@ class PublishResult:
                 f"categories: {t['places_with_category']} of {t['places']} places have one, "
                 f"{t['places_without_category']} none; {t['places_with_wikidata']} have a "
                 "Wikidata id",
+                f"duplicates: {t['places_merged']} places merged into another (keys kept in "
+                "previous_keys)",
+                f"names: {t['places_left_out_bad_name']} places left out, "
+                f"{t['stops_bad_name']} stops kept, because the name is not text",
                 f"photos {t['photos']}, summaries {t['summaries']}; left out for missing credit: "
                 f"{t['photos_left_out_no_credit']} photos, "
                 f"{t['photos_left_out_bad_author']} photos (author rule), "
@@ -490,6 +494,9 @@ def run_publish_static(
         "places_with_category": counts["places_with_category"],
         "places_without_category": counts["places_without_category"],
         "places_with_wikidata": counts["places_with_wikidata"],
+        "places_merged": counts["places_merged"],
+        "places_left_out_bad_name": counts["places_left_out_bad_name"],
+        "stops_bad_name": counts["stops_bad_name"],
         "photos": counts["photos"],
         "summaries": counts["summaries"],
         "photos_left_out_no_credit": counts["photos_left_out_no_credit"],
