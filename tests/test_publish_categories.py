@@ -100,6 +100,51 @@ def test_a_cenotaph_is_historic(rules):
     assert primary(rules, ["Q321053"], "Cenotaph") == "historic_sites"
 
 
+@pytest.mark.parametrize(
+    "name",
+    [
+        "LotteCinema NamWonju",
+        "Lotte Cinema World Tower",
+        "PVR Cinemas Phoenix Marketcity",
+        "INOX Garuda Mall",
+        "CGV Yeongdeungpo",
+        "Cinépolis Plaza Norte",
+        "Cinemark Plano",
+        "AMC Empire 25",
+        "Cineworld Leicester Square",
+        "Kinepolis Madrid",
+        "Top 3 Multiplex",
+        "Multiplex Victory Plaza",
+    ],
+)
+def test_chain_and_multiplex_cinemas_are_not_sights(rules, name):
+    assert rules.classify([], name).primary is None, name
+    # also when Wikidata calls it a movie theater (Q41253): a chain is not a place to see
+    assert rules.classify(["Q41253"], name).primary is None, name
+    assert rules.classify(["Q41253"], name).secondary is None
+
+
+@pytest.mark.parametrize(
+    ("name", "instance_of"),
+    [
+        ("Regal Cinema", ["Q41253"]),  # a historic single-screen cinema in Mumbai
+        ("Eros Cinema", []),
+        ("Priya Cinema", []),
+        ("Prithvi Theatre", ["Q24354"]),
+        ("Sydney Opera House", ["Q153562"]),
+        ("Pathé Arena", ["Q8719053"]),  # a concert venue
+    ],
+)
+def test_real_theatres_and_historic_cinemas_stay_performing_arts(rules, name, instance_of):
+    assert rules.classify(instance_of, name).primary == "performing_arts", name
+
+
+def test_a_chain_cinema_with_another_strong_class_keeps_that_category(rules):
+    # a cinema inside a listed palace: the palace class still decides, the cinema is dropped
+    result = rules.classify(["Q16560", "Q41253"], "PVR Cinemas Palace Mall")
+    assert (result.primary, result.secondary) == ("castles_palaces", None)
+
+
 def test_a_cultural_centre_class_alone_is_not_performing_arts(rules):
     # Q1329623 cultural center and Q2190251 arts center put a folklore park in performing arts
     folklore_park = rules.classify(["Q1329623"], "Taichung Folklore Park")
@@ -139,7 +184,6 @@ def test_a_class_beats_the_name(rules):
         ("Palace Museum", "castles_palaces"),
         ("Regional Science Centre", "museums"),
         ("Priya Cinema", "performing_arts"),
-        ("Top 3 Multiplex", "performing_arts"),
         ("Madras Crocodile Bank", "entertainment"),
         ("Imagicaa", "entertainment"),
         ("Nizwa Souq", "markets"),
@@ -325,6 +369,7 @@ def _broken(tmp_path: Path, old: str, new: str) -> Path:
         ('identity_categories = ["religious"', 'identity_categories = ["nowhere"'),
         ('"Q33506",', '"Q16970",'),  # one class in two categories
         ("rules_version = 1", "rules_version = 'one'"),
+        ("chain_cinema_pattern = '", "chain_cinema_pattern = '(unclosed|"),  # not an expression
     ],
 )
 def test_a_damaged_config_is_refused_by_name_only(tmp_path, old, new):

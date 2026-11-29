@@ -38,8 +38,24 @@ class Categories:
     memorial: frozenset[str]
     weak: frozenset[str]
     tiers: tuple[tuple[str, re.Pattern[str]], ...]
+    chain_cinema: re.Pattern[str]
 
     def classify(self, instance_of: Sequence[str] | None, name: str) -> Classification:
+        result = self._classify(instance_of, name)
+        if not self.chain_cinema.search(plain_name(name)):
+            return result
+        if result.basis == "keyword":
+            # only the name spoke, and a chain cinema's name is incidental ("... World Tower")
+            return Classification(None, None, "none")
+        if "performing_arts" not in (result.primary, result.secondary):
+            return result
+        # a Wikidata class spoke: drop performing_arts, keep any other class-based category
+        kept = [c for c in (result.primary, result.secondary) if c and c != "performing_arts"]
+        if not kept:
+            return Classification(None, None, "none")
+        return Classification(kept[0], kept[1] if len(kept) > 1 else None, result.basis)
+
+    def _classify(self, instance_of: Sequence[str] | None, name: str) -> Classification:
         classes = list(instance_of or [])
         hits: list[str] = []
         for qid in classes:
@@ -129,6 +145,11 @@ def load_categories(path: Path = CATEGORIES_PATH) -> Categories:
                 raise _damaged(
                     f"a keyword pattern for {category} is not a valid expression"
                 ) from None
+        chain = data["chain_cinema_pattern"]
+        try:
+            chain_cinema = re.compile(chain, re.IGNORECASE)
+        except (re.error, TypeError):
+            raise _damaged("chain_cinema_pattern is not a valid expression") from None
     except (KeyError, TypeError, AttributeError):
         raise _damaged("a required key is missing or has the wrong type") from None
     return Categories(
@@ -138,4 +159,5 @@ def load_categories(path: Path = CATEGORIES_PATH) -> Categories:
         memorial=frozenset(memorial),
         weak=frozenset(weak),
         tiers=tuple(tiers),
+        chain_cinema=chain_cinema,
     )

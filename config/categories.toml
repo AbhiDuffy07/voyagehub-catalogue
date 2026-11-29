@@ -18,6 +18,13 @@
 rules_version = 1
 identity_categories = ["religious", "castles_palaces"]
 
+# Chain and multiplex cinemas are not sights (owner ruling 2026-11-29): a name that matches this
+# never gets performing_arts, whether the evidence was a Wikidata class or a keyword. Real
+# theatres and historic cinemas (Regal Cinema in Mumbai, Eros Cinema) stay. If another category
+# also matched, that one is kept. Left out on purpose: names that are also real venues (Odeon,
+# Regal, Pathé, Vue).
+chain_cinema_pattern = '\blotte ?cinema|\bpvr\b|\binox\b|\bcgv\b|cin[eé]polis|megabox|cinemark|\bamc\b|cineworld|cinema city|kinepolis|cinesa|yelmo|carnival cinemas|wave cinemas|miraj cinemas|multiplex'
+
 memorial_classes = [
   "Q321053",  # cenotaph
   "Q5003624",  # memorial
