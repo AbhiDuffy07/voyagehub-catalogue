@@ -59,3 +59,40 @@ def test_an_input_problem_is_one_error_line_and_exit_1(tmp_path, capsys):
     code, out = run(dirs, capsys)
     assert code == 1
     assert "error:" in out.err and "block_costs.jsonl" in out.err
+
+
+def _facts_folder(dirs):
+    from tests import readinessfixture as rf
+
+    folder = dirs / "enrich" / FOLDER
+    digest = rf.jsonl(
+        folder / "listing_facts.jsonl",
+        [{"page_id": 1, "ordinal": 2, "instance_of": ["Q33506"], "wikidata_id": "Q42"}],
+    )
+    rf.manifest(folder, {"listing_facts.jsonl": digest}, country="IN")
+
+
+def test_enrich_dir_gives_places_their_class_and_qid(tmp_path, capsys):
+    import json
+
+    dirs = lay_out(tmp_path)
+    _facts_folder(dirs)
+    code, out = run(dirs, capsys, "--enrich-dir", str(dirs / "enrich"))
+    assert code == 0
+    assert "1 have a Wikidata id" in out.out
+    city = json.loads(
+        (dirs / "publish" / FOLDER / "site" / "v1" / "cities" / "jaipur.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    fort_2 = next(p for p in city["places"] if p["name"] == "Fort 2")
+    assert (fort_2["category"], fort_2["wikidata"]) == ("museums", "Q42")
+
+
+def test_missing_enrich_output_is_said_once_and_the_run_goes_on(tmp_path, capsys):
+    dirs = lay_out(tmp_path)
+    code, out = run(dirs, capsys, "--enrich-dir", str(dirs / "no-enrich-here"))
+    assert code == 0
+    assert out.out.count("no Wikidata facts found") == 1
+    assert "names only" in out.out
+    assert "0 have a Wikidata id" in out.out

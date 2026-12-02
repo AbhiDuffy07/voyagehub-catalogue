@@ -1,0 +1,421 @@
+# Place categories (Track 3, PR a). Nothing here is country-specific; the local-language words
+# (haat, mandi, tekri, ...) are words of the listing names, not country rules.
+#
+# How a place gets its category (catalogue/publish/categories.py):
+#   1. Wikidata P31 classes ("instance of") of the place, the strongest evidence.
+#      - If any class is in `weak_classes` only (a generic heritage designation), it is historic_sites.
+#      - Otherwise the first listed class that belongs to a category decides, in Wikidata's order.
+#      - Identity first: a religious or castle/palace class beats any other class (a palace with a
+#        museum inside is a palace, with the museum as secondary).
+#      - Memorials stay historic: a class in `memorial_classes` makes historic_sites primary even
+#        when Wikidata also says park.
+#   2. OSM tags: not used yet (separate PR after the demo); the table below is reserved and empty.
+#   3. Name keywords, only when no class matched. Tiers run in file order, first match wins; a
+#      tier whose category is "none" ends the search with no category (a university campus).
+# A place with no match has no category (null). Neighbourhoods are left without one on purpose.
+# Every class id below was read live on Wikidata on 2026-11-29; the comment is its English label.
+
+rules_version = 1
+identity_categories = ["religious", "castles_palaces"]
+
+# Chain and multiplex cinemas are not sights (owner ruling 2026-11-29): a name that matches this
+# never gets performing_arts, whether the evidence was a Wikidata class or a keyword. Real
+# theatres and historic cinemas (Regal Cinema in Mumbai, Eros Cinema) stay. If another category
+# also matched, that one is kept. Left out on purpose: names that are also real venues (Odeon,
+# Regal, Pathé, Vue).
+chain_cinema_pattern = '\blotte ?cinema|\bpvr\b|\binox\b|\bcgv\b|cin[eé]polis|megabox|cinemark|\bamc\b|cineworld|cinema city|kinepolis|cinesa|yelmo|carnival cinemas|wave cinemas|miraj cinemas|multiplex'
+
+memorial_classes = [
+  "Q321053",  # cenotaph
+  "Q5003624",  # memorial
+  "Q575759",  # war memorial
+  "Q4989906",  # monument
+  "Q4439311",  # stambha
+  "Q381885",  # tomb
+  "Q162875",  # mausoleum
+  "Q1473950",  # stepwell
+]
+
+weak_classes = [
+  "Q358",  # heritage site
+  "Q210272",  # cultural heritage
+  "Q811165",  # architectural heritage monument
+  "Q1497364",  # building complex
+  "Q1497375",  # architectural ensemble
+  "Q2065736",  # cultural property
+  "Q10300916",  # cultural heritage of China
+  "Q96211395",  # heritage site in Sweden
+]
+
+[osm]
+# reserved: tag table per category, intentionally empty in this version
+
+[categories.museums]
+label = "Museums & Galleries"
+p31 = [
+  "Q33506",  # museum
+  "Q148319",  # planetarium
+  "Q207694",  # art museum
+  "Q588140",  # science museum
+  "Q614316",  # private museum
+  "Q756102",  # open-air museum
+  "Q787934",  # automobile museum
+  "Q819426",  # mining museum
+  "Q866133",  # university museum
+  "Q1007870",  # art gallery
+  "Q1595639",  # local museum
+  "Q1863818",  # maritime museum
+  "Q1970365",  # natural history museum
+  "Q2087181",  # historic house museum
+  "Q2398990",  # technology museum
+  "Q2516357",  # transport museum
+  "Q2772772",  # military museum
+  "Q3196771",  # art museum
+  "Q3329412",  # archaeological museum
+  "Q3867560",  # Italian national museum
+  "Q4828724",  # aviation museum
+  "Q10416961",  # working life museum
+  "Q10624527",  # biographical museum
+  "Q12104174",  # ethnographic museum
+  "Q16735822",  # history museum
+  "Q17431399",  # national museum
+  "Q18704634",  # railway museum
+  "Q24699794",  # museum building
+  "Q54934129",  # African-American museum
+  "Q92755865",  # religious museum
+  "Q97662266",  # museum of modern art
+  "Q115154345",  # local authority museum
+  "Q115154402",  # independent museum
+  "Q124830213",  # museum of a public entity
+  "Q124830411",  # Museum of the Italian Ministry of Culture
+]
+
+[categories.religious]
+label = "Religious Sites"
+p31 = [
+  "Q2977",  # cathedral
+  "Q16970",  # church building
+  "Q32815",  # mosque
+  "Q34627",  # synagogue
+  "Q44539",  # temple
+  "Q44613",  # monastery
+  "Q108325",  # chapel
+  "Q120560",  # minor basilica
+  "Q141140",  # husayniyya
+  "Q160742",  # abbey
+  "Q317557",  # parish church
+  "Q337986",  # gurdwara
+  "Q427287",  # wat
+  "Q697295",  # shrine
+  "Q842402",  # Hindu temple
+  "Q844619",  # vihāra
+  "Q845945",  # Shinto shrine
+  "Q1088552",  # Catholic church building
+  "Q1559394",  # Gompa
+  "Q2031836",  # Eastern Orthodox church building
+  "Q2613100",  # Jain temple
+  "Q2680845",  # Chinese temple
+  "Q4588528",  # sacred place
+  "Q5393308",  # Buddhist temple
+  "Q54074585",  # Tibetan Buddhist monastery
+  "Q55876909",  # Catholic parish church
+  "Q56242215",  # Catholic cathedral
+  "Q56242225",  # Eastern Orthodox cathedral
+  "Q56242235",  # Lutheran cathedral
+  "Q56242250",  # Anglican or Episcopal cathedral
+  "Q58621988",  # temple complex
+]
+
+[categories.castles_palaces]
+label = "Castles, Palaces & Forts"
+p31 = [
+  "Q16560",  # palace
+  "Q23413",  # castle
+  "Q57821",  # fortification
+  "Q57831",  # fortress
+  "Q92026",  # Japanese castle
+  "Q751876",  # château
+  "Q879050",  # manor house
+  "Q1343246",  # English country house
+  "Q1785071",  # fort
+  "Q2651004",  # Palazzo
+  "Q16884952",  # country house
+  "Q17715832",  # castle ruin
+  "Q53536964",  # royal palace
+]
+
+[categories.performing_arts]
+label = "Theatres & Performing Arts"
+p31 = [
+  "Q24354",  # theatre building
+  "Q41253",  # movie theater
+  "Q153562",  # opera house
+  "Q1060829",  # concert hall
+  "Q3469910",  # performing arts center
+  "Q8719053",  # music venue
+]
+
+[categories.entertainment]
+label = "Zoos & Theme Parks"
+p31 = [
+  "Q43501",  # zoo
+  "Q133215",  # casino
+  "Q194195",  # amusement park
+  "Q375336",  # film studio
+  "Q420962",  # heritage railway
+  "Q740326",  # water park
+  "Q1144661",  # amusement ride
+  "Q2281788",  # public aquarium
+  "Q2416723",  # theme park
+]
+
+[categories.markets]
+label = "Markets & Bazaars"
+p31 = [
+  "Q132510",  # market
+  "Q219760",  # bazaar
+  "Q330284",  # marketplace
+  "Q385870",  # flea market
+  "Q510177",  # souq
+  "Q1522620",  # farmers' market
+  "Q1962840",  # night market
+  "Q2080521",  # market hall
+  "Q139784071",  # municipal market
+]
+
+[categories.beaches]
+label = "Beaches & Coast"
+p31 = [
+  "Q39594",  # bay
+  "Q40080",  # beach
+  "Q185113",  # cape
+  "Q567998",  # bathing site
+]
+
+[categories.adventure]
+label = "Adventure & Activities"
+p31 = [
+  "Q130003",  # ski resort
+  "Q483110",  # stadium
+  "Q641226",  # arena
+  "Q682943",  # cricket field
+  "Q1048525",  # golf course
+  "Q1076486",  # sports venue
+  "Q1154710",  # association football venue
+  "Q2141554",  # recreational dive site
+  "Q2338524",  # motorsport racing track
+  "Q11822917",  # horse racing venue
+  "Q26205080",  # underwater diving site
+  "Q41768382",  # offshore dive site
+]
+
+[categories.mountains]
+label = "Mountains & Treks"
+p31 = [
+  "Q8072",  # volcano
+  "Q8502",  # mountain
+  "Q35666",  # glacier
+  "Q46831",  # mountain range
+  "Q54050",  # hill
+  "Q133056",  # mountain pass
+  "Q169358",  # stratovolcano
+  "Q182676",  # mountain hut
+  "Q207326",  # summit
+  "Q2143825",  # hiking trail
+  "Q2393184",  # hill station
+  "Q17087359",  # wilderness hut
+]
+
+[categories.nature]
+label = "Nature & Wildlife"
+p31 = [
+  "Q4022",  # river
+  "Q4421",  # forest
+  "Q23397",  # lake
+  "Q23442",  # island
+  "Q34038",  # waterfall
+  "Q34763",  # peninsula
+  "Q35509",  # cave
+  "Q39816",  # valley
+  "Q46169",  # national park
+  "Q131681",  # reservoir
+  "Q150784",  # canyon
+  "Q177380",  # hot spring
+  "Q179049",  # nature reserve
+  "Q473972",  # protected area
+  "Q811534",  # remarkable tree
+  "Q1377575",  # wildlife refuge
+  "Q1410668",  # National Wildlife Refuge
+  "Q2006279",  # provincial park of Canada
+  "Q2232001",  # show cave
+  "Q2714144",  # bird sanctuary
+  "Q18618819",  # national park of Australia
+  "Q28399100",  # California state park
+  "Q30304302",  # National Park System unit
+  "Q37899979",  # Oregon state park
+  "Q37989229",  # Florida state park
+  "Q37996118",  # Washington state park
+  "Q38001301",  # Ohio state park
+  "Q95080679",  # national park of Thailand
+]
+
+[categories.parks_gardens]
+label = "Parks & Gardens"
+p31 = [
+  "Q22698",  # park
+  "Q22746",  # urban park
+  "Q167346",  # botanical garden
+  "Q272231",  # arboretum
+  "Q1107656",  # garden
+  "Q1759852",  # sculpture garden
+  "Q6063204",  # regional park
+]
+
+[categories.viewpoints]
+label = "Viewpoints"
+p31 = [
+  "Q1440300",  # observation tower
+]
+
+[categories.historic_sites]
+label = "Historic & Archaeological Sites"
+p31 = [
+  "Q3950",  # villa
+  "Q39614",  # cemetery
+  "Q53060",  # gate
+  "Q81103",  # cannon
+  "Q82117",  # city gate
+  "Q109607",  # ruins
+  "Q162875",  # mausoleum
+  "Q321053",  # cenotaph
+  "Q381885",  # tomb
+  "Q575759",  # war memorial
+  "Q839954",  # archaeological site
+  "Q1010155",  # ghat
+  "Q1081138",  # historic site
+  "Q1473950",  # stepwell
+  "Q1802963",  # mansion
+  "Q4439311",  # stambha
+  "Q4989906",  # monument
+  "Q5003624",  # memorial
+  "Q5773747",  # historic house
+  "Q12816495",  # Jantar Mantar
+  "Q14752696",  # ancient Roman structure
+  "Q15243209",  # historic district
+  "Q15661340",  # ancient city
+  "Q35112127",  # historic building
+]
+
+[categories.landmarks]
+label = "Landmarks & Squares"
+p31 = [
+  "Q11303",  # skyscraper
+  "Q12280",  # bridge
+  "Q12284",  # canal
+  "Q12323",  # dam
+  "Q12518",  # tower
+  "Q12570",  # suspension bridge
+  "Q38720",  # windmill
+  "Q39715",  # lighthouse
+  "Q79007",  # street
+  "Q83620",  # thoroughfare
+  "Q158438",  # arch bridge
+  "Q158555",  # cable-stayed bridge
+  "Q174782",  # square
+  "Q179700",  # statue
+  "Q481289",  # official residence
+  "Q483453",  # fountain
+  "Q537127",  # road bridge
+  "Q543654",  # Rathaus
+  "Q787113",  # promenade
+  "Q853854",  # clock tower
+  "Q860861",  # sculpture
+  "Q863454",  # pier
+  "Q1068842",  # footbridge
+  "Q1137809",  # courthouse
+  "Q1220959",  # building of public administration
+  "Q1254933",  # astronomical observatory
+  "Q1763828",  # multi-purpose hall
+  "Q2319498",  # architectural landmark
+  "Q3284499",  # capitol building
+  "Q3397526",  # stone bridge
+  "Q7138926",  # parliament building
+  "Q25550691",  # city hall
+  "Q64037785",  # county courthouse
+]
+
+# Keyword tiers, in order. `pattern` is a case-insensitive regular expression run on the place name
+# with wiki markup removed. Use \b for whole words; a pattern without \b at the start also matches
+# the end of a longer word (Indian names run words together: Shivgiri, Pavurallakonda).
+
+[[keyword_tiers]]
+category = "mountains"   # a trail or trek is a trail even when a temple or church is named in it
+pattern = '\b(?:trails?|treks?|trekking|hike|hiking)\b'
+
+[[keyword_tiers]]
+category = "religious"
+pattern = 'cathedral|church|chapel|basilica|abbey|monastery|mosque|masjid|ma[sz]jid|ma[sz]id|mosjid|temple|mandir|mondir|gurdwara|gurudwara|synagogue|shrine|pagoda|stupa|\bwat\b|kirche|iglesia|chiesa|église|eglise|dargah|\bmath\b|vihara|gompa|ashram|devalaya|\bdeul\b|kalibari|imambara|\bdham\b|\broza\b|rauza|chhatri|cenotaph|samadhi|\bdol\b|\bdoul\b|\bsatra\b|namghar|derasar|basadi|dadawadi|agiary|\bkovil\b|\bkoil\b|\bziarat\b|khanqah'
+
+[[keyword_tiers]]
+category = "castles_palaces"
+pattern = 'castle|palace|\bfort\b(?!\s+(?:lauderdale|worth|wayne|collins|myers|pierce)\b)|fortress|château|chateau|schloss|castillo|castello|\bqila\b|\bquila\b|\bkilla\b|\bkila\b|citadel|\bmahal\b|rajbari|rajbati|haveli|\bwada\b|kothi|devdi|\bburg\b|manor|garh\b|\bdurg\b|\bkot\b|\bgad\b|deorhi|dungeon|hisar'
+
+[[keyword_tiers]]
+category = "museums"
+pattern = 'museum|museu\b|museo|musée|gallery|galerie|galleria|planetarium|science (?:centre|center|city)|heritage (?:centre|center)'
+
+[[keyword_tiers]]
+category = "performing_arts"
+pattern = 'theatre|theater|opera|concert hall|cinema|auditorium|performing arts|multiplex'
+
+[[keyword_tiers]]
+category = "entertainment"
+pattern = '\bzoo\b|aquarium|theme park|amusement park|water park|waterpark|safari park|casino|film city|wonderla|fun[- ]world|imagicaa|dizzee|aqua world|water world|crocodile (?:bank|breeding)'
+
+[[keyword_tiers]]
+category = "markets"
+pattern = '\bmarkets?\b(?! (?:square|street|hotel))|bazaars?\b|\bbazar\b|souk|\bsouq\b|\bhaat\b|\bmandi\b|mercado|marché|mercato|flea market'
+
+[[keyword_tiers]]
+category = "none"   # a festival or a hotel is not a place to see (audit 2026-11-29)
+pattern = '\b(?:festival|fest)\b(?!\s+(?:hall|theatre|theater|park|centre|center|grounds))|\bhotel\b|\bhostel\b'
+
+[[keyword_tiers]]
+category = "beaches"
+pattern = '\bbeach(?:es)?\b|\bsands\b|\bbay\b|\bcove\b|playa|spiaggia|chowpatty|\bplage\b'
+
+[[keyword_tiers]]
+category = "adventure"
+pattern = 'rafting|paragliding|zip[- ]?line|kayak|canoe|diving|scuba|snorkel|skiing|ski resort|\bski\b|bungee|surfing|jet ski|water sports|adventure|ropeway|cable car|hot air balloon|gliding|go[- ]?kart|kart attack|shooting range|\bclimbing\b|golf|stadium|indoor arena|racecourse|race course'
+
+[[keyword_tiers]]
+category = "nature"   # words that make a place nature even when "park" is in the name
+pattern = 'national park|nature park|nature reserve|wild ?life|sanctuary|waterfall|tiger reserve|hot springs?|geysers?|elephant camp|nature camp'
+
+[[keyword_tiers]]
+category = "none"   # a university or college campus is not a park (audit 2026-11-29)
+pattern = '\b(?:university|college)\b'
+
+[[keyword_tiers]]
+category = "parks_gardens"
+pattern = '\bpark\b|garden|arboretum|\bbagh\b|\bbaug\b|\bparc\b|udyan|vatika|\bjardin'
+
+[[keyword_tiers]]
+category = "mountains"
+pattern = 'mountain|\bmount\b|\bmt\.? |\bhills?\b|\bpeaks?\b|summit|\bpass\b|glacier|volcano|hill station|\bridge\b|\bbetta\b|hillocks?|bugyal|(?:giri|parbat|parvat|pahar|pahad|tekri|tekari|konda|kunnu|kundram|dungar|dongar)\b'
+
+[[keyword_tiers]]
+category = "nature"
+pattern = 'national park|nature reserve|wild ?life|sanctuary|waterfall|\bfalls?\b|\bcaves?\b|\blake\b|\bbeel\b|lagoon|\bforest\b|\bvalley\b|\briver\b|reservoir|\bisland\b|canyon|gorge|sarovar|\btalao\b|\bkund\b|scenic reserve|\bbird|\btanks?\b|pukhuri|\bdighi\b|cheruvu|teppakulam|backwaters?|conservation (?:area|park)|confluence|rivers? meet|\brocks?\b(?! (?:paintings?|shelters?|art|carvings?|cut))'
+
+[[keyword_tiers]]
+category = "viewpoints"
+pattern = 'viewpoint|view point|lookout|overlook|\bvista\b|belvedere|mirador|observation (?:tower|deck)|sunset point|sunrise point|echo point|top station|snow view|\bsun(?:rise|set)\b|\bpoint$'
+
+[[keyword_tiers]]
+category = "historic_sites"
+pattern = 'ruins|archaeolog|monument|memorial|\btombs?\b|mausoleum|\bgate\b|gateway|darwaza|darwaze|darja|historic|heritage|ancient|stepwell|baoli|bawdi|baori|\bvav\b|\bghat\b|\bgath\b|cemetery|\bsmarak\b|stambh|stambha|\bminar\b|\bkabar\b|\bqabr|monolith|\bcannon\b|jantar mantar|burial|gumb(?:ad|az|at)|gumti|gumad|maqbara|baradari|\bkaman\b|diwan-i-(?:am|khas)|\bdibba\b|maidam|ashok(?:an)? (?:pillar|shilalekh)|\bpillar\b|\bgrave\b|\bplaque\b|rock (?:paintings?|shelters?|art|carvings?|cut)|petroglyph'
+
+[[keyword_tiers]]
+category = "landmarks"
+pattern = '\bbridge\b|\bsetu\b|\btower\b|\bsquare\b|fountain|statue|lighthouse|town hall|city hall|skyscraper|clock tower|\bdam\b|\bbarrage\b|\bburj\b|buruj|\bburz\b|promenade|marine drive|\bsea link\b|flyover'

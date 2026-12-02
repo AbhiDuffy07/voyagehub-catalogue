@@ -57,6 +57,7 @@ SECTIONS_FILE = "sections.jsonl"
 BANDS_FILE = "city_price_bands.jsonl"
 COSTS_FILE = "block_costs.jsonl"
 DAY_COSTS_FILE = "day_costs.jsonl"
+FACTS_FILE = "listing_facts.jsonl"  # enrich-wikidata: Wikidata classes and QID per listing
 API = "v1"
 CREDIT_KEYS = ("author", "licence", "licence_url", "source_url", "attribution", "history_url")
 
@@ -84,6 +85,9 @@ class PublishResult:
                 "published but not ready now",
                 f"country names: missing for {t['without_country_name']} cities "
                 f"({t['country_name_conflicts']} codes with two names)",
+                f"categories: {t['places_with_category']} of {t['places']} places have one, "
+                f"{t['places_without_category']} none; {t['places_with_wikidata']} have a "
+                "Wikidata id",
                 f"photos {t['photos']}, summaries {t['summaries']}; left out for missing credit: "
                 f"{t['photos_left_out_no_credit']} photos, "
                 f"{t['photos_left_out_bad_author']} photos (author rule), "
@@ -171,6 +175,7 @@ def run_publish_static(
     limits: PublishLimits | None = None,
     rules: ReadinessRules | None = None,
     nearby_folder: Path | None = None,
+    enrich_folder: Path | None = None,
 ) -> PublishResult:
     parse_dump_date(dump_date)
     limits = limits if limits is not None else load_limits()
@@ -186,6 +191,9 @@ def run_publish_static(
         (prices_folder, "price-bands"),
     ):
         _same_dump(folder, job, dump_date)
+    if enrich_folder is not None:
+        _same_dump(enrich_folder, "enrich-wikidata", dump_date)
+        _verify(enrich_folder, FACTS_FILE, "enrich-wikidata", country_filter)
     readiness_manifest = _verify_readiness(readiness_folder, country_filter, dump_date)
     digests = {
         LISTINGS_FILE: _verify(listings_folder, LISTINGS_FILE, "fetch-listings", country_filter),
@@ -309,6 +317,18 @@ def run_publish_static(
             for r in _rows(listings_folder / LISTINGS_FILE)
             if r.get("listing_key") in stop_keys
         }
+        facts: dict[tuple[int, int], dict[str, Any]] = {}
+        if enrich_folder is not None:
+            listed = {
+                (r["page_id"], r["ordinal"]) for rows in place_listings.values() for r in rows
+            } | {(r["page_id"], r["ordinal"]) for r in stop_listings.values()}
+            listed |= {(s["page_id"], s["ordinal"]) for rows in stops.values() for s in rows}
+            for r in _rows(enrich_folder / FACTS_FILE):
+                if (r["page_id"], r["ordinal"]) in listed:
+                    facts[(r["page_id"], r["ordinal"])] = {
+                        "instance_of": r.get("instance_of") or [],
+                        "wikidata_id": r.get("wikidata_id"),
+                    }
         page_rows = [r for r in _rows(listings_folder / SECTIONS_FILE) if r["page_id"] in wanted]
         country_names, counts["country_name_conflicts"] = build.country_names_of(page_rows)
         sections: dict[int, dict[str, Any]] = {}
@@ -334,6 +354,7 @@ def run_publish_static(
         stop_listings=stop_listings,
         sections=sections,
         country_names=country_names,
+        facts=facts,
     )
     files: dict[str, bytes] = {}
     index_cities: list[dict[str, Any]] = []
@@ -465,6 +486,10 @@ def run_publish_static(
         "not_ready_published": counts["not_ready_published"],
         "cities": len(index_cities),
         "skipped_no_slug": counts["skipped_no_slug"],
+        "places": counts["places"],
+        "places_with_category": counts["places_with_category"],
+        "places_without_category": counts["places_without_category"],
+        "places_with_wikidata": counts["places_with_wikidata"],
         "photos": counts["photos"],
         "summaries": counts["summaries"],
         "photos_left_out_no_credit": counts["photos_left_out_no_credit"],

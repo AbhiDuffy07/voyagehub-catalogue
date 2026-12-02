@@ -411,6 +411,30 @@
     "Place": {
       "additionalProperties": false,
       "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category"
+        },
+        "category_secondary": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Category Secondary"
+        },
         "key": {
           "title": "Key",
           "type": "string"
@@ -462,6 +486,13 @@
             }
           ]
         },
+        "previous_keys": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Previous Keys",
+          "type": "array"
+        },
         "summary": {
           "anyOf": [
             {
@@ -471,6 +502,18 @@
               "type": "null"
             }
           ]
+        },
+        "wikidata": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Wikidata"
         }
       },
       "required": [
