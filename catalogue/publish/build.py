@@ -20,7 +20,9 @@ from catalogue.publish.getting_around import (
     load_ride_apps,
 )
 from catalogue.publish.hero import HeroRules, author_problem, hero_problem, load_hero_rules
+from catalogue.publish.merge import MergeRules, load_merge_rules, merge_places
 from catalogue.publish.models import SCHEMA_VERSION
+from catalogue.publish.names import clean_name
 from catalogue.publish.summary_text import (
     SummaryRules,
     adapted_attribution,
@@ -77,6 +79,7 @@ class Upstream:
         default_factory=dict
     )  # Wikidata, by listing
     categories: Categories = field(default_factory=load_categories)
+    merge_rules: MergeRules = field(default_factory=load_merge_rules)
 
 
 _QID = re.compile(r"^Q[1-9][0-9]*$")
@@ -194,18 +197,19 @@ def _place(listing: dict[str, Any], up: Upstream, is_stop: bool) -> dict[str, An
             "a place key does not meet the app's rules (1 to 200 characters, no '/', no control "
             "characters); fix the listing that makes it"
         )
+    name = clean_name(listing["name"])
+    if name is None:
+        up.counts["places_left_out_bad_name"] += 1  # not guessed: a name that is not text
+        return None
     point = _point(listing.get("lat"), listing.get("long"))
     facts = up.facts.get((listing["page_id"], listing["ordinal"]), {})
-    category = up.categories.classify(facts.get("instance_of"), listing["name"])
+    category = up.categories.classify(facts.get("instance_of"), name)
     qid = facts.get("wikidata_id")
     if not (isinstance(qid, str) and _QID.match(qid)):
         qid = None
-    up.counts["places"] += 1
-    up.counts["places_with_category" if category.primary else "places_without_category"] += 1
-    up.counts["places_with_wikidata"] += qid is not None
     return {
         "key": place_key,
-        "name": listing["name"].strip(),
+        "name": name,
         "kind": listing.get("kind"),
         "lat": point[0] if point else None,
         "long": point[1] if point else None,
@@ -229,10 +233,13 @@ def fallback_hero(pid: int, up: Upstream) -> dict[str, Any] | None:
         photo = photo_of(row, Counter())  # a throwaway counter: this is a search, not a use
         if photo is None or hero_problem(row, up.hero_rules):
             continue
+        name = clean_name(listing["name"])
+        if name is None:
+            continue
         score = float(row.get("score") or 0)
         key = listing["listing_key"]
         if best is None or (-score, key) < (-best[0], best[1]):
-            best = (score, key, photo, listing["name"].strip())
+            best = (score, key, photo, name)
     return None if best is None else {**best[2], "caption": best[3]}
 
 
@@ -246,6 +253,16 @@ def _hero_of(pid: int, up: Upstream) -> dict[str, Any] | None:
         elif (own := photo_of(row, up.counts)) is not None:
             return {**own, "caption": None}
     return fallback_hero(pid, up)
+
+
+def stop_name(raw: str, up: Upstream) -> str:
+    """A block stop's name, cleaned like a place name. A stop is part of a plan, so one whose name
+    is not text is kept as it is and counted (never silently dropped from the day)."""
+    cleaned = clean_name(raw)
+    if cleaned is None:
+        up.counts["stops_bad_name"] += 1
+        return raw
+    return cleaned
 
 
 def _stop_listing(stop: dict[str, Any], up: Upstream) -> dict[str, Any]:
@@ -313,6 +330,13 @@ def build_city(row: dict[str, Any], up: Upstream) -> dict[str, Any]:
         for listing in sorted(entries.values(), key=lambda r: (r["page_id"], r["ordinal"]))
         if (p := _place(listing, up, listing["listing_key"] in stops_by_key)) is not None
     ]
+    merged = merge_places(places, up.merge_rules)
+    places = merged.places
+    up.counts["places_merged"] += merged.merged
+    up.counts["places"] += len(places)
+    up.counts["places_with_category"] += sum(1 for p in places if p["category"])
+    up.counts["places_without_category"] += sum(1 for p in places if not p["category"])
+    up.counts["places_with_wikidata"] += sum(1 for p in places if p["wikidata"])
     blocks = [
         {
             "id": b["block_id"],
@@ -325,8 +349,8 @@ def build_city(row: dict[str, Any], up: Upstream) -> dict[str, Any]:
             "day_trip": b.get("day_trip"),
             "stops": [
                 {
-                    "key": s.get("listing_key"),
-                    "name": s["name"],
+                    "key": merged.key_map.get(s.get("listing_key"), s.get("listing_key")),
+                    "name": stop_name(s["name"], up),
                     "lat": s.get("lat"),
                     "long": s.get("long"),
                     "minutes_min": s.get("minutes_min"),

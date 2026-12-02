@@ -1,0 +1,129 @@
+"""Merge duplicate places inside one city (Track 3, PR b2). Read config/place_merge.toml first.
+
+Pure and deterministic: the same input gives the same survivors, so a place key is stable from run
+to run. A key is never changed; a merged-away key is kept in the survivor's `previous_keys` and
+mapped to the survivor in `key_map` (block stops use it). Nothing here is country-specific.
+"""
+
+import tomllib
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from catalogue.blocks.geo import haversine_km
+from catalogue.errors import PipelineError
+from catalogue.publish.names import match_name
+
+MERGE_RULES_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "place_merge.toml"
+
+
+@dataclass(frozen=True, slots=True)
+class MergeRules:
+    by_wikidata: bool
+    wikidata_max_km: float
+    by_name: bool
+    name_max_km: float
+
+
+@dataclass(frozen=True, slots=True)
+class MergeResult:
+    places: list[dict[str, Any]]
+    key_map: dict[str, str]  # every input key to the key of the place that now holds it
+    merged: int  # places removed
+
+
+def load_merge_rules(path: Path = MERGE_RULES_PATH) -> MergeRules:
+    try:
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        by_wikidata, by_name = data["by_wikidata"], data["by_name"]
+        wikidata_km, name_km = data["wikidata_max_km"], data["name_max_km"]
+    except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
+        raise PipelineError("place_merge.toml is missing or damaged") from None
+    if not isinstance(by_wikidata, bool) or not isinstance(by_name, bool):
+        raise PipelineError("place_merge.toml: by_wikidata and by_name need true or false")
+    for value in (wikidata_km, name_km):
+        if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
+            raise PipelineError("place_merge.toml: the distance limits need a number above 0")
+    return MergeRules(by_wikidata, float(wikidata_km), by_name, float(name_km))
+
+
+def _km(a: dict[str, Any], b: dict[str, Any]) -> float | None:
+    if None in (a["lat"], a["long"], b["lat"], b["long"]):
+        return None
+    return haversine_km(a["lat"], a["long"], b["lat"], b["long"])
+
+
+def _agree(a: set[str], b: set[str]) -> bool:
+    """One name's words are all in the other's ("Louvre" in "Musée du Louvre")."""
+    return bool(a) and bool(b) and (a <= b or b <= a)
+
+
+def merge_places(places: list[dict[str, Any]], rules: MergeRules) -> MergeResult:
+    count = len(places)
+    words = [set(match_name(p["name"]).split()) for p in places]
+    parent = list(range(count))
+    qids: list[set[str]] = [{p["wikidata"]} if p.get("wikidata") else set() for p in places]
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(i: int, j: int) -> None:
+        a, b = find(i), find(j)
+        if a == b or len(qids[a] | qids[b]) > 1:  # never join two different Wikidata ids
+            return
+        low, high = min(a, b), max(a, b)
+        parent[high] = low
+        qids[low] |= qids[high]
+
+    if rules.by_wikidata:
+        by_qid: dict[str, list[int]] = {}
+        for i, p in enumerate(places):
+            if p.get("wikidata"):
+                by_qid.setdefault(p["wikidata"], []).append(i)
+        for members in by_qid.values():
+            for n, i in enumerate(members):
+                for j in members[n + 1 :]:
+                    km = _km(places[i], places[j])
+                    # one Wikidata item is often linked to a neighbouring town or to a sibling
+                    # part, so the names must agree too (a missed duplicate is the lesser harm)
+                    if _agree(words[i], words[j]) and (km is None or km <= rules.wikidata_max_km):
+                        union(i, j)
+    if rules.by_name:
+        by_label: dict[str, list[int]] = {}
+        for i, p in enumerate(places):
+            label = match_name(p["name"])
+            if label:
+                by_label.setdefault(label, []).append(i)
+        for members in by_label.values():
+            for n, i in enumerate(members):
+                for j in members[n + 1 :]:
+                    a, b = places[i], places[j]
+                    if a.get("wikidata") and b.get("wikidata") and a["wikidata"] != b["wikidata"]:
+                        continue
+                    km = _km(a, b)
+                    if km is not None and km <= rules.name_max_km:
+                        union(i, j)
+
+    components: dict[int, list[int]] = {}
+    for i in range(count):
+        components.setdefault(find(i), []).append(i)
+
+    def preference(i: int) -> tuple[bool, bool, int]:
+        return (places[i]["photo"] is None, places[i]["summary"] is None, i)
+
+    survivors: dict[int, dict[str, Any]] = {}
+    key_map: dict[str, str] = {}
+    for members in components.values():
+        best = min(members, key=preference)
+        winner = dict(places[best])
+        previous = {k for i in members for k in places[i].get("previous_keys", [])}
+        previous |= {places[i]["key"] for i in members if i != best}
+        winner["previous_keys"] = sorted(previous)
+        survivors[best] = winner
+        for i in members:
+            key_map[places[i]["key"]] = winner["key"]
+    merged = [survivors[i] for i in sorted(survivors)]
+    return MergeResult(merged, key_map, count - len(merged))
