@@ -32,6 +32,7 @@ class SelectionRules:
     name_pattern: re.Pattern[str]
     mime_types: frozenset[str]
     max_aspect: float
+    wide_fallback_aspect: float
     min_long_side: int
     hero_long_side: int
     tier_marks: dict[str, frozenset[str]]
@@ -69,6 +70,13 @@ def _number(table: dict[str, Any], key: str, source: str, *, whole: bool = False
     if isinstance(value, bool) or not ok or value <= 0:
         raise PipelineError(f"{source}: {key} needs a positive {'whole ' if whole else ''}number")
     return value
+
+
+def _wide_limit(drop: dict[str, Any], source: str) -> float:
+    limit = float(_number(drop, "wide_fallback_aspect", source))
+    if limit < float(_number(drop, "max_aspect", source)):
+        raise PipelineError(f"{source}: wide_fallback_aspect must not be below max_aspect")
+    return limit
 
 
 def _strings(table: dict[str, Any], key: str, source: str) -> list[str]:
@@ -114,6 +122,7 @@ def load_selection_rules(path: Path = SELECT_RULES_PATH) -> SelectionRules:
         name_pattern=pattern,
         mime_types=frozenset(_strings(drop, "mime_types", source)),
         max_aspect=float(_number(drop, "max_aspect", source)),
+        wide_fallback_aspect=_wide_limit(drop, source),
         min_long_side=_number(gate, "min_long_side", source, whole=True),
         hero_long_side=_number(gate, "hero_long_side", source, whole=True),
         category_min_word=_number(category, "min_word_length", source, whole=True),
@@ -200,14 +209,31 @@ def score(width: int, height: int, rules: SelectionRules) -> float:
     return round(rules.size_weight * size + rules.shape_weight * shape + bonus, 4)
 
 
-def _dropped(row: dict[str, Any], rules: SelectionRules, rejected: frozenset[str]) -> bool:
+def _dropped(
+    row: dict[str, Any],
+    rules: SelectionRules,
+    rejected: frozenset[str],
+    max_aspect: float | None = None,
+) -> bool:
     name = normalise_file_name(str(row["commons_file"]))
     if name in rejected or row.get("mime") not in rules.mime_types:
         return True
     if rules.name_pattern.search(name.rsplit(".", 1)[0]):
         return True
     sides = _sides(row)
-    return sides is None or sides[0] / sides[1] > rules.max_aspect
+    limit = rules.max_aspect if max_aspect is None else max_aspect
+    return sides is None or sides[0] / sides[1] > limit
+
+
+def can_be_chosen(row: dict[str, Any], rules: SelectionRules, rejected: frozenset[str]) -> bool:
+    """Whether `choose` could pick this file as a normal-shaped photo: it survives the drops and the
+    size gate. photo-candidates asks this before it skips the category search for a subject."""
+    sides = _sides(row)
+    return (
+        not _dropped(row, rules, rejected)
+        and sides is not None
+        and max(sides) >= rules.min_long_side
+    )
 
 
 def _about_the_subject(
@@ -248,20 +274,38 @@ def choose(
     usable = [r for r in rows if r["usable"]]
     if not usable:
         return Choice(None, {"no_usable_candidate"}, len(rows), False)
-    survivors = [r for r in usable if not _dropped(r, rules, rejected)]
-    if not survivors:
+    normal = [r for r in usable if not _dropped(r, rules, rejected)]
+    # A panorama (over max_aspect, up to wide_fallback_aspect) is a last resort: used only when no
+    # normal-shaped candidate can be chosen (owner ruling 2026-11-29; the Louvre's only image is
+    # 2.52:1).
+    wide = [
+        r
+        for r in usable
+        if r not in normal and not _dropped(r, rules, rejected, rules.wide_fallback_aspect)
+    ]
+    if not normal and not wide:
         return Choice(None, {"only_excluded"}, len(rows), False)
-    if subject_words is not None:
-        survivors = [r for r in survivors if _about_the_subject(r, rules, subject_words)]
-        if not survivors:
-            return Choice(None, {"only_unrelated_category"}, len(rows), False)
+
+    def related(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        if subject_words is None:
+            return found
+        return [r for r in found if _about_the_subject(r, rules, subject_words)]
+
+    normal, wide = related(normal), related(wide)
+    if not normal and not wide:
+        return Choice(None, {"only_unrelated_category"}, len(rows), False)
 
     def long_side(row: dict[str, Any]) -> int:
         return max(_sides(row) or (0, 0))  # survivors always have valid sizes
 
-    passing = [r for r in survivors if long_side(r) >= rules.min_long_side]
+    def gated(found: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        return [r for r in found if long_side(r) >= rules.min_long_side]
+
+    passing, used_wide = gated(normal), False
+    if not passing and (passing := gated(wide)):
+        used_wide = True
     if not passing:
-        best = max(long_side(r) for r in survivors)
+        best = max(long_side(r) for r in (normal or wide))
         return Choice(None, {"only_below_gate"}, len(rows), True, best_long_side=best)
 
     def key(row: dict[str, Any]) -> tuple[Any, ...]:
@@ -280,6 +324,8 @@ def choose(
     chosen = ranked[0]
     width, height = _sides(chosen) or (1, 1)
     flags = set(chosen["flags"])
+    if used_wide:
+        flags.add("wide_fallback")
     portrait = height > width
     if portrait:
         flags.add("portrait")

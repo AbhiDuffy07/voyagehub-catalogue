@@ -13,6 +13,9 @@ name_words = [
 ]
 mime_types = ["image/jpeg", "image/png", "image/webp"]
 max_aspect = 2.5
+# Owner ruling 2026-11-29: a panorama up to this ratio is used only as a subject's last resort, when
+# no normal-shaped candidate can be chosen (flag `wide_fallback`). The Louvre's only image is 2.52:1.
+wide_fallback_aspect = 3.0
 reason = """Maps, flags, logos, coats of arms, diagrams and banners are not photographs of the \\
 place; SVG and other types are not photographs either. A false positive (for example "flag \\
 ceremony") only costs one candidate: the next one is chosen, or the subject is flagged. Panoramas \\

@@ -48,6 +48,7 @@ def test_committed_rules_load_with_the_owner_numbers():
     assert RULES.min_long_side == 640
     assert RULES.hero_long_side == 2000
     assert RULES.max_aspect == 2.5
+    assert RULES.wide_fallback_aspect == 3.0
 
 
 def test_a_bad_rules_file_is_a_pipeline_error(tmp_path):
@@ -260,9 +261,10 @@ def test_svg_and_other_types_are_dropped():
     assert pick([cand("A.tif", mime="image/tiff")]).chosen is None
 
 
-def test_panoramas_over_two_and_a_half_to_one_are_dropped():
-    assert pick([cand("Wide.jpg", width=5000, height=2000)]).chosen is not None  # exactly 2.5
-    assert pick([cand("Wide.jpg", width=5001, height=2000)]).flags == {"only_excluded"}
+def test_panoramas_over_three_to_one_are_dropped_and_over_two_and_a_half_are_last_resort():
+    assert "wide_fallback" not in pick([cand("Wide.jpg", width=5000, height=2000)]).flags  # 2.5
+    assert "wide_fallback" in pick([cand("Wide.jpg", width=5001, height=2000)]).flags
+    assert pick([cand("Wide.jpg", width=6001, height=2000)]).flags == {"only_excluded"}
 
 
 def test_an_override_file_is_never_chosen():
@@ -381,3 +383,82 @@ def test_a_subject_named_only_with_generic_words_matches_no_category_photo():
     assert words == set()
     photo = category_only("Hindu temple interior.jpg")
     assert pick([photo], words=frozenset(words)).flags == {"only_unrelated_category"}
+
+
+# --- the wide fallback: a panorama is allowed only as a subject's last resort ---------------------
+
+
+def test_a_wide_photo_is_chosen_when_it_is_the_only_usable_one_and_says_so():
+    # the Louvre's only P18 is 3048 x 1209 (2.52:1)
+    choice = pick([cand("Louvre.jpg", width=3048, height=1209)])
+    assert choice.chosen["commons_file"] == "Louvre.jpg"
+    assert "wide_fallback" in choice.flags
+    assert choice.covered is True
+    assert choice.long_side == 3048
+
+
+def test_a_wide_photo_never_beats_a_normal_one_even_from_a_lower_tier():
+    rows = [
+        cand("Wide p18.jpg", width=6000, height=2200),
+        cand(
+            "Plain.jpg",
+            sources=("commons_category",),
+            marks=("Valued images",),
+            width=1000,
+            height=700,
+        ),
+    ]
+    choice = pick(rows)
+    assert choice.chosen["commons_file"] == "Plain.jpg"
+    assert "wide_fallback" not in choice.flags
+
+
+def test_a_wide_photo_is_used_when_the_normal_ones_are_below_the_size_gate():
+    rows = [cand("Tiny.jpg", width=400, height=300), cand("Wide.jpg", width=3000, height=1100)]
+    choice = pick(rows)
+    assert choice.chosen["commons_file"] == "Wide.jpg"
+    assert "wide_fallback" in choice.flags
+
+
+@pytest.mark.parametrize(("width", "height", "chosen"), [(3000, 1000, True), (3001, 1000, False)])
+def test_the_wide_fallback_stops_at_three_to_one(width, height, chosen):
+    choice = pick([cand("Pano.jpg", width=width, height=height)])
+    assert (choice.chosen is not None) is chosen
+    if not chosen:
+        assert choice.flags == {"only_excluded"}
+
+
+def test_a_wide_photo_still_needs_the_size_gate():
+    assert pick([cand("Small wide.jpg", width=630, height=240)]).chosen is None
+
+
+def test_a_wide_photo_is_still_dropped_for_its_name_type_or_override():
+    assert pick([cand("Map of Paris.jpg", width=3000, height=1100)]).chosen is None
+    assert pick([cand("Wide.svg", width=3000, height=1100, mime="image/svg+xml")]).chosen is None
+    assert (
+        pick([cand("Wide.jpg", width=3000, height=1100)], rejected=frozenset({"Wide.jpg"})).chosen
+        is None
+    )
+
+
+def test_an_unrelated_wide_category_photo_is_not_used():
+    wide = cand("Moths.jpg", sources=("commons_category",), width=3000, height=1100)
+    choice = pick([wide], words=frozenset({"louvre"}))
+    assert choice.chosen is None
+    assert choice.flags == {"only_unrelated_category"}
+
+
+def test_a_related_wide_category_photo_is_used_as_a_last_resort():
+    wide = cand("Louvre panorama.jpg", sources=("commons_category",), width=3000, height=1100)
+    assert pick([wide], words=frozenset({"louvre"})).chosen is not None
+
+
+def test_several_p18_files_are_scored_not_skipped():
+    # owner ruling 2026-11-29: "multiple P18" never means "choose none"
+    rows = [
+        cand("A.jpg", flags=("multiple_p18",), width=2125, height=1405),
+        cand("B.jpg", flags=("multiple_p18",), width=3063, height=2000),
+    ]
+    choice = pick(rows)
+    assert choice.chosen["commons_file"] == "B.jpg"
+    assert "multiple_p18_chosen_by_score" in choice.flags

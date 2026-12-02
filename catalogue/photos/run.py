@@ -7,10 +7,12 @@ sources, in the owner's order of preference:
 1. the item's Wikidata image (P18). `enrich-wikidata` stores one image name per item and drops it
    when an item has several, so every item without a stored image is re-read from Wikidata; if it
    has several images, every distinct file becomes a candidate flagged `multiple_p18` and none is
-   chosen;
-2. only for subjects with no usable image from step 1: files with a Commons quality mark
-   (Quality, Featured, Valued) in the item's Commons category (P373), at most `category_cap` per
-   subject. Searching a category is one request, so the step is kept for the subjects that need it.
+   chosen here (photo-select later scores them and picks the best);
+2. only for subjects with no image from step 1 that photo-select could choose (unusable, too small,
+   too wide, a map by name; a panorama up to 3:1 stays a candidate but does not stop the search):
+   files with a Commons quality mark (Quality, Featured, Valued) in the item's Commons category
+   (P373), at most `category_cap` per subject. Searching a category is one request, so the step is
+   kept for the subjects that need it.
 
 Each candidate keeps its Commons file, size, hotlink URLs, plain-text author, licence code, name and
 link, and an attribution line. Nothing is scored or chosen here (that is B6), nothing is guessed (a
@@ -45,6 +47,12 @@ from catalogue.photos.commons import (
     search_marked_files,
 )
 from catalogue.photos.rules import PhotoRules, load_photo_rules
+from catalogue.photos.select import (
+    SelectionRules,
+    can_be_chosen,
+    load_rejected_files,
+    load_selection_rules,
+)
 from catalogue.photos.wikidata import MediaClaims, fetch_media_claims
 
 SCHEMA_VERSION = 1
@@ -217,7 +225,8 @@ def _add(
 
 
 def _p18_candidates(subject: Subject, claims: Mapping[str, MediaClaims]) -> dict[str, Candidate]:
-    """The subject's own Wikidata image(s), by `File:` title. Several are all kept, none chosen."""
+    """The subject's own Wikidata image(s), by `File:` title. Several are all kept; photo-select
+    picks the best by its score."""
     found: dict[str, Candidate] = {}
     media = claims.get(subject.wikidata_id or "")
     if subject.image:
@@ -269,6 +278,25 @@ def _merge_by_file(
 
 def _is_usable(candidate: Candidate, info: FileInfo, rules: PhotoRules) -> bool:
     return info.status == "ok" and not (candidate.flags | _flags_for(info, rules)) & BLOCKING_FLAGS
+
+
+def _is_choosable(
+    candidate: Candidate,
+    info: FileInfo,
+    rules: PhotoRules,
+    selection: SelectionRules,
+    rejected: frozenset[str],
+) -> bool:
+    """Usable, and photo-select would also accept it as a normal-shaped photo."""
+    if not _is_usable(candidate, info, rules):
+        return False
+    row = {
+        "commons_file": info.title,
+        "mime": info.mime,
+        "width": info.width,
+        "height": info.height,
+    }
+    return can_be_chosen(row, selection, rejected)
 
 
 def _flags_for(info: FileInfo, rules: PhotoRules) -> set[str]:
@@ -410,10 +438,14 @@ def run_photo_candidates(
     today: date,
     country_iso: str | None = None,
     rules: PhotoRules | None = None,
+    selection: SelectionRules | None = None,
+    rejected: frozenset[str] | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> PhotoResult:
     parse_dump_date(dump_date)
     rules = rules if rules is not None else load_photo_rules()
+    selection = selection if selection is not None else load_selection_rules()
+    rejected = rejected if rejected is not None else load_rejected_files()
     country_filter = country_iso.upper() if country_iso else None
     manifest_sha, input_hashes = verify_enrich_output(enrich_folder, country_filter, INPUT_FILES)
     listing_totals = _listing_totals(enrich_folder, listings_folder)
@@ -423,7 +455,9 @@ def run_photo_candidates(
     claims = fetch_media_claims(client, qids)
 
     # Owner's order: the item's own image first. Category search is one request per category and
-    # is the expensive step, so it only runs for subjects that have no usable image yet.
+    # is the expensive step, so it only runs for subjects whose own image(s) photo-select could not
+    # choose as a normal photo (unusable, too small, too wide, a map by name...). A panorama that is
+    # only a last resort does not stop the search (owner ruling 2026-11-29).
     gathered = {s: (_p18_candidates(s, claims), set[str]()) for s in subjects}
     for s in subjects:
         media = claims.get(s.wikidata_id or "")
@@ -435,7 +469,10 @@ def run_photo_candidates(
         for s in subjects
         if (media := claims.get(s.wikidata_id or "")) is not None
         and media.commons_category
-        and not any(_is_usable(c, infos[t], rules) for t, c in gathered[s][0].items())
+        and not any(
+            _is_choosable(c, infos[t], rules, selection, rejected)
+            for t, c in gathered[s][0].items()
+        )
     }
     categories = search_marked_files(client, set(fallback.values()), rules, sleep=sleep)
     for s, category in fallback.items():
