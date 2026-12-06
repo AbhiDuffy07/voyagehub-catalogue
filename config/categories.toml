@@ -7,6 +7,9 @@
 #      - Otherwise the first listed class that belongs to a category decides, in Wikidata's order.
 #      - Identity first: a religious or castle/palace class beats any other class (a palace with a
 #        museum inside is a palace, with the museum as secondary).
+#      - Landmarks first: a place that is a landmark (tower, bridge, square ...) and also an
+#        observation tower is a landmark with viewpoints as secondary (Eiffel Tower). The
+#        categories it moves ahead of are listed in `landmark_over`. Identity still wins.
 #      - Memorials stay historic: a class in `memorial_classes` makes historic_sites primary even
 #        when Wikidata also says park.
 #   2. OSM tags: not used yet (separate PR after the demo); the table below is reserved and empty.
@@ -17,6 +20,7 @@
 
 rules_version = 1
 identity_categories = ["religious", "castles_palaces"]
+landmark_over = ["viewpoints"]
 
 # Chain and multiplex cinemas are not sights (owner ruling 2026-11-29): a name that matches this
 # never gets performing_arts, whether the evidence was a Wikidata class or a keyword. Real
