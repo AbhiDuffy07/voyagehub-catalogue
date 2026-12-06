@@ -19,7 +19,13 @@ from catalogue.publish.getting_around import (
     load_content_rules,
     load_ride_apps,
 )
-from catalogue.publish.hero import HeroRules, author_problem, hero_problem, load_hero_rules
+from catalogue.publish.hero import (
+    HeroRules,
+    author_problem,
+    hero_problem,
+    hide_key,
+    load_hero_rules,
+)
 from catalogue.publish.merge import MergeRules, load_merge_rules, merge_places
 from catalogue.publish.models import SCHEMA_VERSION
 from catalogue.publish.names import clean_name
@@ -126,6 +132,9 @@ def photo_of(
         and (not photo.get("licence_url") or _web(photo["licence_url"]))
     ):
         counts["photos_left_out_no_credit"] += 1
+        return None
+    if rules is not None and hide_key(str(photo.get("commons_file") or "")) in rules.hidden:
+        counts["photos_hidden_by_override"] += 1
         return None
     if rules is not None and author_problem(photo, rules):
         counts["photos_left_out_bad_author"] += 1

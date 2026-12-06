@@ -96,6 +96,34 @@ def test_a_memorial_stays_historic_even_when_wikidata_also_says_park(rules):
     assert (result.primary, result.secondary) == ("historic_sites", "parks_gardens")
 
 
+def test_an_observation_tower_that_is_also_a_tower_is_a_landmark_first(rules):
+    # Eiffel Tower: Wikidata lists "observation tower" before "tower"
+    result = rules.classify(["Q1440300", "Q12518"], "Eiffel Tower")
+    assert (result.primary, result.secondary, result.basis) == ("landmarks", "viewpoints", "p31")
+
+
+def test_the_landmark_rule_does_not_depend_on_the_order_of_the_classes(rules):
+    result = rules.classify(["Q12518", "Q1440300"], "Eiffel Tower")
+    assert (result.primary, result.secondary) == ("landmarks", "viewpoints")
+
+
+def test_a_plain_observation_tower_stays_a_viewpoint(rules):
+    result = rules.classify(["Q1440300"], "Lookout Tower")
+    assert (result.primary, result.secondary) == ("viewpoints", None)
+
+
+def test_a_landmark_class_does_not_displace_an_identity_category(rules):
+    # a church that is also a tower and an observation tower is still religious
+    result = rules.classify(["Q1440300", "Q12518", "Q16970"], "Church Tower")
+    assert result.primary == "religious"
+
+
+def test_the_landmark_rule_only_moves_the_listed_categories(rules):
+    # a tower that is also a park is not forced to landmarks
+    result = rules.classify(["Q22698", "Q12518"], "Tower Park")
+    assert result.primary == "parks_gardens"
+
+
 def test_a_cenotaph_is_historic(rules):
     assert primary(rules, ["Q321053"], "Cenotaph") == "historic_sites"
 
@@ -369,6 +397,8 @@ def _broken(tmp_path: Path, old: str, new: str) -> Path:
         ('identity_categories = ["religious"', 'identity_categories = ["nowhere"'),
         ('"Q33506",', '"Q16970",'),  # one class in two categories
         ("rules_version = 1", "rules_version = 'one'"),
+        ('landmark_over = ["viewpoints"]', 'landmark_over = ["nowhere"]'),  # unknown category
+        ('landmark_over = ["viewpoints"]', 'landmark_over = "viewpoints"'),  # not a list
         ("chain_cinema_pattern = '", "chain_cinema_pattern = '(unclosed|"),  # not an expression
     ],
 )
