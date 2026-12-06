@@ -99,10 +99,10 @@ def test_the_same_qid_with_unrelated_names_is_not_merged(rules):
     assert len(merge_places([a, b], rules).places) == 2
 
 
-def test_the_same_qid_on_sibling_parts_is_not_merged(rules):
-    a = place("a", "Bhutanatha Temples (eastern group)", qid="Q2")
-    b = place("b", "Bhutanatha Temples (northern upper group)", qid="Q2", photo=False)
-    assert len(merge_places([a, b], rules).places) == 2
+def test_the_same_qid_on_sibling_parts_a_few_hundred_metres_apart_is_not_merged(rules):
+    a = place("a", "Bhutanatha Temples (eastern group)", lat=48.8600, qid="Q2")
+    b = place("b", "Bhutanatha Temples (northern upper group)", lat=48.8640, qid="Q2", photo=False)
+    assert len(merge_places([a, b], rules).places) == 2  # 445 m: names disagree, not close enough
 
 
 def test_the_same_qid_merges_when_one_name_holds_the_other(rules):
@@ -112,10 +112,38 @@ def test_the_same_qid_merges_when_one_name_holds_the_other(rules):
     assert keys(result) == ["b"] and result.places[0]["previous_keys"] == ["a"]
 
 
-def test_two_spellings_of_one_name_are_left_as_two_places(rules):
-    # a missed duplicate shows twice, as it does today; a wrong merge would hide a real place
-    a = place("a", "Hutheesing Jain Temple", qid="Q4")
-    b = place("b", "Hathisingh Jain Temple", qid="Q4", photo=False)
+def test_two_spellings_of_one_name_merge_when_they_are_in_the_same_spot(rules):
+    # Paris: "Eiffel Tower" and "La Tour Eiffel" are both Q243 and about 20 m apart
+    a = place("see:eiffel-tower", "Eiffel Tower", lat=48.85837, long=2.29448, qid="Q243")
+    b = place("see:la-tour-eiffel", "La Tour Eiffel", lat=48.85830, long=2.29450, qid="Q243")
+    b["photo"] = None
+    result = merge_places([a, b], rules)
+    assert keys(result) == ["see:eiffel-tower"]
+    assert result.places[0]["previous_keys"] == ["see:la-tour-eiffel"]
+    assert result.key_map["see:la-tour-eiffel"] == "see:eiffel-tower"
+
+
+def test_two_spellings_of_one_name_farther_than_300_metres_apart_stay_two_places(rules):
+    a = place("a", "Hutheesing Jain Temple", lat=48.8600, qid="Q4")
+    b = place("b", "Hathisingh Jain Temple", lat=48.8640, qid="Q4", photo=False)  # 445 m
+    assert len(merge_places([a, b], rules).places) == 2
+
+
+def test_the_same_qid_just_inside_300_metres_merges_whatever_the_names(rules):
+    a = place("a", "Hutheesing Jain Temple", lat=48.8600, qid="Q4")
+    b = place("b", "Hathisingh Jain Temple", lat=48.8626, qid="Q4", photo=False)  # about 290 m
+    assert len(merge_places([a, b], rules).places) == 1
+
+
+def test_the_same_qid_close_by_never_joins_a_different_qid(rules):
+    a = place("a", "Alpha", qid="Q1")
+    b = place("b", "Beta", qid="Q2")
+    assert len(merge_places([a, b], rules).places) == 2
+
+
+def test_the_same_qid_without_coordinates_and_unrelated_names_is_not_merged_by_distance(rules):
+    a = place("a", "Alpha", lat=None, long=None, qid="Q6")
+    b = place("b", "Beta", lat=48.86, long=2.33, qid="Q6")
     assert len(merge_places([a, b], rules).places) == 2
 
 
@@ -226,6 +254,7 @@ def test_the_name_rule_can_be_switched_off(rules):
         ("by_wikidata = true", "by_wikidata = 'yes'"),
         ("wikidata_max_km = 1.0", "wikidata_max_km = -1"),
         ("name_max_km = 0.15", "name_max_km = 'near'"),
+        ("wikidata_near_km = 0.3", "wikidata_near_km = 0"),
         ("by_name = true", "by_name = 1"),
     ],
 )

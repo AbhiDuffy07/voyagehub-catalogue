@@ -21,6 +21,7 @@ MERGE_RULES_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "p
 class MergeRules:
     by_wikidata: bool
     wikidata_max_km: float
+    wikidata_near_km: float
     by_name: bool
     name_max_km: float
 
@@ -37,14 +38,15 @@ def load_merge_rules(path: Path = MERGE_RULES_PATH) -> MergeRules:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         by_wikidata, by_name = data["by_wikidata"], data["by_name"]
         wikidata_km, name_km = data["wikidata_max_km"], data["name_max_km"]
+        near_km = data["wikidata_near_km"]
     except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
         raise PipelineError("place_merge.toml is missing or damaged") from None
     if not isinstance(by_wikidata, bool) or not isinstance(by_name, bool):
         raise PipelineError("place_merge.toml: by_wikidata and by_name need true or false")
-    for value in (wikidata_km, name_km):
+    for value in (wikidata_km, name_km, near_km):
         if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
             raise PipelineError("place_merge.toml: the distance limits need a number above 0")
-    return MergeRules(by_wikidata, float(wikidata_km), by_name, float(name_km))
+    return MergeRules(by_wikidata, float(wikidata_km), float(near_km), by_name, float(name_km))
 
 
 def _km(a: dict[str, Any], b: dict[str, Any]) -> float | None:
@@ -88,8 +90,12 @@ def merge_places(places: list[dict[str, Any]], rules: MergeRules) -> MergeResult
                 for j in members[n + 1 :]:
                     km = _km(places[i], places[j])
                     # one Wikidata item is often linked to a neighbouring town or to a sibling
-                    # part, so the names must agree too (a missed duplicate is the lesser harm)
-                    if _agree(words[i], words[j]) and (km is None or km <= rules.wikidata_max_km):
+                    # part, so the names must agree or the places must be on the same spot
+                    near = km is not None and km <= rules.wikidata_near_km
+                    agree = _agree(words[i], words[j]) and (
+                        km is None or km <= rules.wikidata_max_km
+                    )
+                    if agree or near:
                         union(i, j)
     if rules.by_name:
         by_label: dict[str, list[int]] = {}
