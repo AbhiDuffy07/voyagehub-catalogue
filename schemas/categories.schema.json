@@ -1,0 +1,54 @@
+{
+  "$defs": {
+    "CategoryCount": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "title": "Label",
+          "type": "string"
+        },
+        "places": {
+          "title": "Places",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "places"
+      ],
+      "title": "CategoryCount",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "categories": {
+      "items": {
+        "$ref": "#/$defs/CategoryCount"
+      },
+      "title": "Categories",
+      "type": "array"
+    },
+    "places_without_category": {
+      "title": "Places Without Category",
+      "type": "integer"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "categories",
+    "places_without_category"
+  ],
+  "title": "CategoriesFile",
+  "type": "object"
+}

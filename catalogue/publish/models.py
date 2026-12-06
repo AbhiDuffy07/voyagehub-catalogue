@@ -154,6 +154,8 @@ class IndexCity(_Model):
     tier: Tier
     hero: Photo | None
     file: str
+    lat: float | None = None  # the city's point (Wikivoyage, else Wikidata), when known
+    long: float | None = None
 
 
 class IndexShard(_Model):
@@ -176,6 +178,37 @@ class IndexFile(_Model):
         if (self.cities is None) == (self.shards is None):
             raise ValueError("an index has either cities or shards")
         return self
+
+
+class FeaturedPlace(_Model):
+    city: str = Field(pattern=SLUG)
+    city_title: str
+    country_iso: str | None
+    country_name: str | None
+    key: str
+    name: str
+    category: str | None
+    lat: float | None
+    long: float | None
+    photo: Photo  # credited in attributions.json under the city and `place:<key>`
+    pinned: bool  # chosen by the owner list in config/featured.toml, not by the rule
+
+
+class FeaturedFile(_Model):
+    schema_version: Literal[1]
+    places: list[FeaturedPlace]
+
+
+class CategoryCount(_Model):
+    id: str
+    label: str
+    places: int  # places with this category, summed over the city files
+
+
+class CategoriesFile(_Model):
+    schema_version: Literal[1]
+    categories: list[CategoryCount]
+    places_without_category: int
 
 
 class AttributionEntry(_Model):
@@ -234,6 +267,8 @@ class ManifestFile(_Model):
 SCHEMAS = {
     "city": CityFile,
     "index": IndexFile,
+    "featured": FeaturedFile,
+    "categories": CategoriesFile,
     "attributions": AttributionsFile,
     "attributions_part": AttributionsPart,
     "manifest": ManifestFile,

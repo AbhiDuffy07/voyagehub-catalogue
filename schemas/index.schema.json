@@ -99,6 +99,30 @@
             }
           ]
         },
+        "lat": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Lat"
+        },
+        "long": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Long"
+        },
         "slug": {
           "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
           "title": "Slug",

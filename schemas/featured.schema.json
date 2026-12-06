@@ -1,0 +1,250 @@
+{
+  "$defs": {
+    "Credit": {
+      "additionalProperties": false,
+      "properties": {
+        "attribution": {
+          "title": "Attribution",
+          "type": "string"
+        },
+        "author": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Author"
+        },
+        "history_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "History Url"
+        },
+        "licence": {
+          "title": "Licence",
+          "type": "string"
+        },
+        "licence_url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Licence Url"
+        },
+        "source_url": {
+          "title": "Source Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "author",
+        "licence",
+        "licence_url",
+        "source_url",
+        "attribution"
+      ],
+      "title": "Credit",
+      "type": "object"
+    },
+    "FeaturedPlace": {
+      "additionalProperties": false,
+      "properties": {
+        "category": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Category"
+        },
+        "city": {
+          "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+          "title": "City",
+          "type": "string"
+        },
+        "city_title": {
+          "title": "City Title",
+          "type": "string"
+        },
+        "country_iso": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Country Iso"
+        },
+        "country_name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Country Name"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "lat": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Lat"
+        },
+        "long": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Long"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "photo": {
+          "$ref": "#/$defs/Photo"
+        },
+        "pinned": {
+          "title": "Pinned",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "city",
+        "city_title",
+        "country_iso",
+        "country_name",
+        "key",
+        "name",
+        "category",
+        "lat",
+        "long",
+        "photo",
+        "pinned"
+      ],
+      "title": "FeaturedPlace",
+      "type": "object"
+    },
+    "Photo": {
+      "additionalProperties": false,
+      "properties": {
+        "caption": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Caption"
+        },
+        "credit": {
+          "$ref": "#/$defs/Credit"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Height"
+        },
+        "thumb_url": {
+          "title": "Thumb Url",
+          "type": "string"
+        },
+        "thumb_width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Thumb Width"
+        },
+        "width": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Width"
+        }
+      },
+      "required": [
+        "thumb_url",
+        "thumb_width",
+        "width",
+        "height",
+        "credit"
+      ],
+      "title": "Photo",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "places": {
+      "items": {
+        "$ref": "#/$defs/FeaturedPlace"
+      },
+      "title": "Places",
+      "type": "array"
+    },
+    "schema_version": {
+      "const": 1,
+      "title": "Schema Version",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "schema_version",
+    "places"
+  ],
+  "title": "FeaturedFile",
+  "type": "object"
+}
