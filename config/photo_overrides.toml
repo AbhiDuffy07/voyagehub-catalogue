@@ -1,0 +1,17 @@
+# Manual photo hides. A file listed here is never published, as a place photo or as a city hero.
+# It is applied when the catalogue is published (`publish-static`, and readiness, which counts what
+# is published), so it needs no network and no new photo search: the place stays, without a photo,
+# and a city falls back to its next hero. Nothing here is country-specific.
+#
+# Use it for a photo that passed every automatic check but is wrong for the place (a plaque, a
+# sign, a different building). The file name is the Commons file name, matched exactly after
+# `File:` is removed, underscores are read as spaces and accents are compared in one form. A file
+# is hidden everywhere it would appear. Every entry needs a written reason; a file may be listed once.
+#
+#   [[hide]]
+#   commons_file = "Example name.jpg"
+#   reason = "What is wrong with it, and where it was seen (date)"
+
+[[hide]]
+commons_file = "Musée Édith Piaf.jpg"
+reason = "A plaque, not a photo of the museum (Paris, seen in world run 10, 2026-12-02)"
