@@ -1,0 +1,8 @@
+# Wikipedia summaries that must not be published, by the revision the summary was read from (the
+# number after `oldid=` in the summary's permalink). A listed revision is left out whatever its
+# text; once the article is fetched again it has a new revision and the entry no longer matches.
+# Use it for vandalism seen in a published summary. Every entry needs a written reason. Quote a
+# reason that contains a comma.
+wikipedia_revision,reason
+1388301831,"Lucerne lead vandalised for a few hours on 2026-11-27: 'city' replaced by 'belt kerha kumparat mal-Hamrun hu huwacity' (reverted in revision 1388353030)"
+1388301962,"Lucerne lead vandalised for a few hours on 2026-11-27: the second edit of the same vandal, same text (reverted in revision 1388353030)"

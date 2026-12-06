@@ -104,7 +104,10 @@ class PublishResult:
                 f"photos {t['photos']}, summaries {t['summaries']}; left out for missing credit: "
                 f"{t['photos_left_out_no_credit']} photos, "
                 f"{t['photos_left_out_bad_author']} photos (author rule), "
-                f"{t['summaries_left_out_no_credit']} summaries",
+                f"{t['photos_hidden_by_override']} photos (manual hide), "
+                f"{t['summaries_left_out_no_credit']} summaries; left out as vandalised "
+                f"(reject list) {t['summaries_left_out_rejected']}, as a web address "
+                f"{t['summaries_left_out_junk_url']}",
             ]
         )
 
@@ -553,7 +556,10 @@ def run_publish_static(
         "summaries": counts["summaries"],
         "photos_left_out_no_credit": counts["photos_left_out_no_credit"],
         "photos_left_out_bad_author": counts["photos_left_out_bad_author"],
+        "photos_hidden_by_override": counts["photos_hidden_by_override"],
         "summaries_left_out_no_credit": counts["summaries_left_out_no_credit"],
+        "summaries_left_out_rejected": counts["summaries_left_out_rejected"],
+        "summaries_left_out_junk_url": counts["summaries_left_out_junk_url"],
         "largest_city_bytes": max(
             (len(d) for n, d in files.items() if n.startswith("cities/")), default=0
         ),

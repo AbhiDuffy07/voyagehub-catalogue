@@ -36,6 +36,7 @@ class Categories:
     class_to_category: dict[str, str]
     identity: frozenset[str]
     memorial: frozenset[str]
+    landmark_over: frozenset[str]
     weak: frozenset[str]
     tiers: tuple[tuple[str, re.Pattern[str]], ...]
     chain_cinema: re.Pattern[str]
@@ -69,6 +70,8 @@ class Categories:
                 primary = identity[0]
             elif "historic_sites" in hits and self.memorial.intersection(classes):
                 primary = "historic_sites"
+            elif "landmarks" in hits and primary in self.landmark_over:
+                primary = "landmarks"
             rest = [c for c in hits if c != primary]
             return Classification(primary, rest[0] if rest else None, "p31")
         if self.weak.intersection(classes):
@@ -130,6 +133,9 @@ def load_categories(path: Path = CATEGORIES_PATH) -> Categories:
         identity = data["identity_categories"]
         if not isinstance(identity, list) or not set(identity) <= set(labels):
             raise _damaged("identity_categories must name categories")
+        landmark_over = data["landmark_over"]
+        if not isinstance(landmark_over, list) or not set(landmark_over) <= set(labels):
+            raise _damaged("landmark_over must name categories")
         memorial = _qids(data["memorial_classes"], "memorial_classes")
         weak = _qids(data["weak_classes"], "weak_classes")
         tiers: list[tuple[str, re.Pattern[str]]] = []
@@ -157,6 +163,7 @@ def load_categories(path: Path = CATEGORIES_PATH) -> Categories:
         class_to_category=class_to_category,
         identity=frozenset(identity),
         memorial=frozenset(memorial),
+        landmark_over=frozenset(landmark_over),
         weak=frozenset(weak),
         tiers=tuple(tiers),
         chain_cinema=chain_cinema,

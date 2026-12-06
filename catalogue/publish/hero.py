@@ -10,6 +10,7 @@ city cover. Nothing here is country-specific.
 
 import re
 import tomllib
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,9 @@ from catalogue.photos.select import (
 
 EMAIL = re.compile(r"\S+@\S+\.\S+")
 HEROES_PATH = Path(__file__).resolve().parent.parent.parent / "overrides" / "rejected_heroes.csv"
+PHOTO_OVERRIDES_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "config" / "photo_overrides.toml"
+)
 GEOSEARCH_SOURCE = "commons_geosearch"
 CONTENT_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "publish_content.toml"
 
@@ -33,8 +37,36 @@ CONTENT_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "publi
 class HeroRules:
     name_pattern: re.Pattern[str]  # B6 drop words and the collage words
     rejected: frozenset[str]  # B6 override list, plus photos that are poor only as a hero
+    hidden: frozenset[str]  # manual hides (config/photo_overrides.toml): never published
     bad_author: re.Pattern[str]
     max_author_chars: int
+
+
+def hide_key(commons_file: str) -> str:
+    """A Commons file name as compared for hides: `File:` and underscores as in the override
+    lists, and accents in one (composed) form."""
+    return unicodedata.normalize("NFC", normalise_file_name(commons_file))
+
+
+def load_photo_hides(path: Path = PHOTO_OVERRIDES_PATH) -> dict[str, str]:
+    """`config/photo_overrides.toml`: file name (normalised) to the written reason."""
+    try:
+        entries = tomllib.loads(path.read_text(encoding="utf-8")).get("hide", [])
+    except (OSError, tomllib.TOMLDecodeError):
+        raise PipelineError("photo_overrides.toml is missing or damaged") from None
+    if not isinstance(entries, list) or not all(isinstance(e, dict) for e in entries):
+        raise PipelineError("photo_overrides.toml: [[hide]] must be a list of entries")
+    hides: dict[str, str] = {}
+    for entry in entries:
+        file, reason = entry.get("commons_file"), entry.get("reason")
+        if not isinstance(file, str) or not hide_key(file):
+            raise PipelineError("photo_overrides.toml: every hide needs a commons_file")
+        if not isinstance(reason, str) or not reason.strip():
+            raise PipelineError("photo_overrides.toml: every hide needs a written reason")
+        if hide_key(file) in hides:
+            raise PipelineError("photo_overrides.toml lists a file twice")
+        hides[hide_key(file)] = reason.strip()
+    return hides
 
 
 def _words(table: dict[str, Any], key: str) -> list[str]:
@@ -54,6 +86,7 @@ def load_hero_rules(
     select_path: Path = SELECT_RULES_PATH,
     rejected_path: Path = REJECTED_PATH,
     heroes_path: Path = HEROES_PATH,
+    hides_path: Path = PHOTO_OVERRIDES_PATH,
 ) -> HeroRules:
     try:
         hero = tomllib.loads(content_path.read_text(encoding="utf-8"))["hero"]
@@ -69,15 +102,18 @@ def load_hero_rules(
     return HeroRules(
         name_pattern=re.compile(both, re.IGNORECASE),
         rejected=load_rejected_files(rejected_path) | load_rejected_files(heroes_path),
+        hidden=frozenset(load_photo_hides(hides_path)),
         bad_author=_any_of(phrases, whole=False),
         max_author_chars=max_chars,
     )
 
 
 def hero_problem(row: dict[str, Any], rules: HeroRules) -> str | None:
-    """Why a B6 photo row may not be a hero (`geosearch`, `size`, `override`, `name`, `author`),
-    else None."""
+    """Why a B6 photo row may not be a hero (`hidden`, `geosearch`, `size`, `override`, `name`,
+    `author`), else None."""
     photo = row.get("photo") or {}
+    if hide_key(str(photo.get("commons_file") or "")) in rules.hidden:
+        return "hidden"
     sources = set(photo.get("sources") or ())
     if GEOSEARCH_SOURCE in sources and "wikidata_p18" not in sources:
         return "geosearch"
