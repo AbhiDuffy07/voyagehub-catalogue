@@ -34,6 +34,7 @@ from catalogue.publish.summary_text import (
     adapted_attribution,
     display_summary,
     load_summary_rules,
+    summary_problem,
 )
 
 COST_FIELDS = (
@@ -166,6 +167,10 @@ def text_of(
     source = row.get("permalink") or row.get("url")
     if not (row.get("licence") and row.get("attribution") and _https(source)):
         counts["summaries_left_out_no_credit"] += 1
+        return None
+    problem = summary_problem(row["summary"], source, rules)
+    if problem:
+        counts[f"summaries_left_out_{problem}"] += 1
         return None
     shown = display_summary(row["summary"], rules)
     return {

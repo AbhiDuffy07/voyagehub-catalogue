@@ -8,14 +8,22 @@ within `max_chars`. Removing text is a change to a CC BY-SA work, so the attribu
 "adapted". Nothing in here is country- or language-specific beyond English punctuation.
 """
 
+import csv
 import re
 import tomllib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from catalogue.errors import PipelineError
 from catalogue.publish.hero import CONTENT_PATH
 
+REJECTED_SUMMARIES_PATH = (
+    Path(__file__).resolve().parent.parent.parent / "overrides" / "rejected_summaries.csv"
+)
+_REJECTED_COLUMNS = {"wikipedia_revision", "reason"}
+_REVISION = re.compile(r"[?&]oldid=([0-9]+)(?:&|$)")
+# A web or e-mail address in a summary: a pasted link, not a description of a place.
+JUNK_ADDRESS = re.compile(r"https?://|\bwww\.|\S+@\S+\.\w", re.IGNORECASE)
 _OPEN, _CLOSE = "([", ")]"
 _SPACE_BEFORE_PUNCT = re.compile(r"\s+([,;:.!?])")
 _DOUBLE_COMMA = re.compile(r",\s*(?=[,;.])")
@@ -34,9 +42,56 @@ class SummaryRules:
     min_sentences: int
     max_sentences: int
     max_chars: int
+    rejected: dict[int, str] = field(default_factory=dict)  # Wikipedia revision -> reason
 
 
-def load_summary_rules(path: Path = CONTENT_PATH) -> SummaryRules:
+def revision_of(permalink: object) -> int | None:
+    """The Wikipedia revision id in a summary's permalink (`...&oldid=123`), else None."""
+    match = _REVISION.search(permalink) if isinstance(permalink, str) else None
+    return int(match.group(1)) if match else None
+
+
+def load_rejected_summaries(path: Path = REJECTED_SUMMARIES_PATH) -> dict[int, str]:
+    """`overrides/rejected_summaries.csv`: revision id to the written reason."""
+    try:
+        text = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        raise PipelineError("rejected_summaries.csv is missing") from None
+    reader = csv.DictReader(
+        line for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")
+    )
+    if set(reader.fieldnames or []) != _REJECTED_COLUMNS:
+        raise PipelineError("rejected_summaries.csv needs the columns wikipedia_revision, reason")
+    found: dict[int, str] = {}
+    for row in reader:
+        if row.get(None) or row["reason"] is None:
+            raise PipelineError(
+                "rejected_summaries.csv: a line has the wrong number of columns "
+                "(quote a reason that contains a comma)"
+            )
+        revision = (row["wikipedia_revision"] or "").strip()
+        if not revision.isdigit() or int(revision) <= 0:
+            raise PipelineError("rejected_summaries.csv: a revision must be a whole number")
+        if not (row["reason"] or "").strip():
+            raise PipelineError("rejected_summaries.csv: every revision needs a written reason")
+        if int(revision) in found:
+            raise PipelineError("rejected_summaries.csv lists a revision twice")
+        found[int(revision)] = row["reason"].strip()
+    return found
+
+
+def summary_problem(summary: str, permalink: object, rules: SummaryRules) -> str | None:
+    """Why a stored summary may not be published: `rejected` (its revision is on the list) or
+    `junk_url` (it carries a web or e-mail address), else None."""
+    revision = revision_of(permalink)
+    if revision is not None and revision in rules.rejected:
+        return "rejected"
+    return "junk_url" if JUNK_ADDRESS.search(summary) else None
+
+
+def load_summary_rules(
+    path: Path = CONTENT_PATH, rejected_path: Path = REJECTED_SUMMARIES_PATH
+) -> SummaryRules:
     try:
         table = tomllib.loads(path.read_text(encoding="utf-8"))["summary"]
         values = (table["min_sentences"], table["max_sentences"], table["max_chars"])
@@ -46,7 +101,7 @@ def load_summary_rules(path: Path = CONTENT_PATH) -> SummaryRules:
         raise PipelineError(f"{path.name}: [summary] values must be positive whole numbers")
     if values[0] > values[1]:
         raise PipelineError(f"{path.name}: [summary] min_sentences is above max_sentences")
-    return SummaryRules(*values)
+    return SummaryRules(*values, rejected=load_rejected_summaries(rejected_path))
 
 
 def strip_brackets(text: str) -> str:
