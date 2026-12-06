@@ -1,0 +1,39 @@
+# Featured places for the app's Home hero (Track 3, PR c). Nothing here is country-specific.
+#
+# `featured.json` is chosen by a rule from the places already in the published city files:
+#   1. A place qualifies only with a good photo: its published photo is at least `min_photo_width`
+#      px wide and its shape (width / height) is between `min_aspect` and `max_aspect`. A photo
+#      with no known size does not qualify. Places without a photo never qualify.
+#   2. Inside a city, places rank by their category weight (below), then a Wikidata id (a notable
+#      place), then photo width, then key; at most `max_per_city` per city.
+#   3. Inside a country the best qualifying places come first, at most `max_per_country`.
+#   4. Countries are then taken in turns (best country first, one place each, then the second
+#      round, and so on) until `max_total` places are chosen, so no country dominates. A city with
+#      no country is its own group.
+# The result never depends on input order. Missing values stay empty; nothing is guessed.
+#
+# Owner override (both lists are empty to start). An entry is "<city slug>/<place key>" (a place
+# key never holds a "/"). A merged place may be named by an old key (`previous_keys`).
+#   pin     always featured, first in the file, even without a good photo (it still needs a
+#           published photo) and outside the per-country and per-city limits; it uses up a slot of
+#           `max_total`. A pin that is not found, or has no photo, is counted and reported.
+#   exclude never featured; it wins over a pin.
+
+max_total = 60
+max_per_country = 4
+max_per_city = 2
+min_photo_width = 2000
+min_aspect = 1.2
+max_aspect = 2.0
+default_weight = 1   # a category with no weight below, and a place with no category
+
+pin = []
+exclude = []
+
+[weights]
+landmarks = 3
+historic_sites = 3
+castles_palaces = 3
+religious = 2
+museums = 2
+viewpoints = 2

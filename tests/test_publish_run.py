@@ -342,7 +342,7 @@ def test_two_rows_for_one_key_are_refused():
 def test_every_written_file_is_size_checked(tmp_path):
     kwargs = publishfixture.build(tmp_path)
     limits = PublishLimits(max_files=100, max_file_bytes=10**6, max_other_bytes=150)
-    with pytest.raises(PipelineError, match=r"attributions.*150 bytes"):
+    with pytest.raises(PipelineError, match=r"(attributions|featured|categories).*150 bytes"):
         run_publish_static(**kwargs, limits=limits)
 
 

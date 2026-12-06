@@ -23,6 +23,7 @@ from catalogue.blocks.inputs import (
     LISTINGS_FILE,
     PHOTOS_FILE,
     SUMMARIES_FILE,
+    _point,
     _verify,
 )
 from catalogue.enrich.inputs import _rows
@@ -31,14 +32,18 @@ from catalogue.listings.run import parse_dump_date
 from catalogue.nearby.inputs import PLACES_FILE as NEARBY_PLACES_FILE
 from catalogue.nearby.inputs import extra_places, nearby_for
 from catalogue.publish import build
+from catalogue.publish.categories import load_categories
 from catalogue.publish.dump import dump_document
+from catalogue.publish.featured import categories_document, load_featured_rules, pick_featured
 from catalogue.publish.index import index_files
 from catalogue.publish.limits import PublishLimits, load_limits
 from catalogue.publish.models import (
     SCHEMA_VERSION,
     AttributionsFile,
     AttributionsPart,
+    CategoriesFile,
     CityFile,
+    FeaturedFile,
     ManifestFile,
 )
 from catalogue.publish.site import FIXED_FILES, version_of
@@ -58,6 +63,7 @@ BANDS_FILE = "city_price_bands.jsonl"
 COSTS_FILE = "block_costs.jsonl"
 DAY_COSTS_FILE = "day_costs.jsonl"
 FACTS_FILE = "listing_facts.jsonl"  # enrich-wikidata: Wikidata classes and QID per listing
+DEST_FACTS_FILE = "destination_facts.jsonl"  # enrich-wikidata: a city's point, by page id
 API = "v1"
 CREDIT_KEYS = ("author", "licence", "licence_url", "source_url", "attribution", "history_url")
 
@@ -92,12 +98,25 @@ class PublishResult:
                 "previous_keys)",
                 f"names: {t['places_left_out_bad_name']} places left out, "
                 f"{t['stops_bad_name']} stops kept, because the name is not text",
+                f"featured: {t['featured']} places ({t['featured_pins_unusable']} pins unusable, "
+                f"{t['featured_excluded']} excluded); points: "
+                f"{t['cities'] - t['cities_without_point']} of {t['cities']} cities have one",
                 f"photos {t['photos']}, summaries {t['summaries']}; left out for missing credit: "
                 f"{t['photos_left_out_no_credit']} photos, "
                 f"{t['photos_left_out_bad_author']} photos (author rule), "
                 f"{t['summaries_left_out_no_credit']} summaries",
             ]
         )
+
+
+def _lists_output(folder: Path, name: str) -> bool:
+    """True when the job's manifest records `name`. An older enrich output may not list it; then
+    the file is not read at all (a file the manifest does not vouch for is never trusted)."""
+    try:
+        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        return name in manifest["outputs_sha256"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
 def _verify_readiness(folder: Path, country_filter: str | None, dump_date: str) -> dict[str, Any]:
@@ -198,6 +217,8 @@ def run_publish_static(
     if enrich_folder is not None:
         _same_dump(enrich_folder, "enrich-wikidata", dump_date)
         _verify(enrich_folder, FACTS_FILE, "enrich-wikidata", country_filter)
+        if _lists_output(enrich_folder, DEST_FACTS_FILE):
+            _verify(enrich_folder, DEST_FACTS_FILE, "enrich-wikidata", country_filter)
     readiness_manifest = _verify_readiness(readiness_folder, country_filter, dump_date)
     digests = {
         LISTINGS_FILE: _verify(listings_folder, LISTINGS_FILE, "fetch-listings", country_filter),
@@ -333,6 +354,12 @@ def run_publish_static(
                         "instance_of": r.get("instance_of") or [],
                         "wikidata_id": r.get("wikidata_id"),
                     }
+        points: dict[int, tuple[float, float]] = {}
+        if enrich_folder is not None and _lists_output(enrich_folder, DEST_FACTS_FILE):
+            for r in _rows(enrich_folder / DEST_FACTS_FILE):
+                point = _point(r.get("coord_lat"), r.get("coord_long"))
+                if point is not None and r["wikivoyage_page_id"] in wanted:
+                    points[r["wikivoyage_page_id"]] = point
         page_rows = [r for r in _rows(listings_folder / SECTIONS_FILE) if r["page_id"] in wanted]
         country_names, counts["country_name_conflicts"] = build.country_names_of(page_rows)
         sections: dict[int, dict[str, Any]] = {}
@@ -362,6 +389,7 @@ def run_publish_static(
     )
     files: dict[str, bytes] = {}
     index_cities: list[dict[str, Any]] = []
+    city_files: list[dict[str, Any]] = []
     entries: list[dict[str, Any]] = []
     notices: set[tuple[str, str | None, str | None]] = set()
     for row in sorted(selected, key=lambda r: r["slug"]):
@@ -376,6 +404,12 @@ def run_publish_static(
                 f"{name} is {len(data)} bytes, over the {limits.max_file_bytes} bytes limit"
             )
         files[name] = data
+        # only what featured and categories read, so a world run does not hold every city file
+        city_files.append(
+            {k: city[k] for k in ("slug", "title", "country_iso", "country_name", "places")}
+        )
+        point = points.get(row["wikivoyage_page_id"])
+        counts["cities_without_point"] += point is None
         index_cities.append(
             {
                 "slug": city["slug"],
@@ -385,6 +419,8 @@ def run_publish_static(
                 "tier": city["tier"],
                 "hero": city["hero"],
                 "file": f"{API}/{name}",
+                "lat": point[0] if point else None,
+                "long": point[1] if point else None,
             }
         )
         subjects = [("summary", "city", city["summary"]), ("photo", "hero", city["hero"])]
@@ -432,6 +468,18 @@ def run_publish_static(
             used |= {(s["page_id"], s["ordinal"]) for s in up.stops.get(b["id"], [])}
         notices |= {notice_of[k] for k in used if k in notice_of}
     files |= index_files(index_cities, limits.max_index_bytes)
+    featured = pick_featured(city_files, load_featured_rules())
+    counts["featured"] = len(featured.places)
+    files["featured.json"] = dump_document(
+        FeaturedFile,
+        {"schema_version": SCHEMA_VERSION, "places": featured.places},
+        "featured.json",
+    )
+    files["categories.json"] = dump_document(
+        CategoriesFile,
+        categories_document(city_files, load_categories().labels),
+        "categories.json",
+    )
     parts: list[dict[str, Any]] = []
     for chunk in _chunks(entries, limits.attribution_part_bytes):
         name = f"attributions/part-{len(parts) + 1:03d}.json"
@@ -489,6 +537,10 @@ def run_publish_static(
         "country_name_conflicts": counts["country_name_conflicts"],
         "not_ready_published": counts["not_ready_published"],
         "cities": len(index_cities),
+        "cities_without_point": counts["cities_without_point"],
+        "featured": counts["featured"],
+        "featured_pins_unusable": featured.pins_unusable,
+        "featured_excluded": featured.excluded,
         "skipped_no_slug": counts["skipped_no_slug"],
         "places": counts["places"],
         "places_with_category": counts["places_with_category"],
