@@ -393,6 +393,12 @@ def build_city(row: dict[str, Any], up: Upstream) -> dict[str, Any]:
         up.counts,
     )
     up.counts["cities_lost_all_blocks"] += bool(drafts) and not settled.blocks
+    # A plannable city has a day to fill (owner ruling 2026-12-07); settling can take the last
+    # block away (Nagaur), and then the city is browse only. Readiness runs before the merge.
+    tier = row["tier"]
+    if tier == "plannable" and not settled.blocks:
+        tier = "browse_only"
+        up.counts["cities_demoted_no_blocks"] += 1
     blocks = [
         {
             "id": w.row["block_id"],
@@ -423,7 +429,7 @@ def build_city(row: dict[str, Any], up: Upstream) -> dict[str, Any]:
         "title": row["title"],
         "country_iso": row.get("country_iso"),
         "country_name": up.country_names.get(row.get("country_iso") or ""),
-        "tier": row["tier"],
+        "tier": tier,
         "summary": text_of(up.summaries.get(("article", pid, 0)), up.counts, up.summary_rules),
         "hero": hero,
         "timezone": {"name": zone["timezone"], "basis": zone.get("timezone_basis")}

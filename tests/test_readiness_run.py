@@ -393,3 +393,16 @@ def test_the_manifest_records_the_rule_files_that_decide_which_photos_count(tmp_
         "rejected_photos.csv",
         "publish_content.toml",
     }
+
+
+def test_city_overrides_make_a_region_a_city_and_roll_a_borough_into_its_hub(tmp_path):
+    from catalogue.listings.city_overrides import CityOverrides
+
+    plain, _ = run(tmp_path, tag="a", city_overrides=CityOverrides())
+    assert 4 not in rows(plain) and 5 in rows(plain)  # Goa is a region; Kochi a city
+    ov = CityOverrides(as_city=frozenset({4}), owner_of={5: 1}, hubs={1: ("jaipur", "Jaipur")})
+    result, _ = run(tmp_path, tag="b", city_overrides=ov)
+    found = rows(result)
+    assert 4 in found and found[4]["title"] == "Goa"  # now assessed as a city
+    assert 5 not in found  # the borough is no city of its own
+    assert found[1]["photographed_places"] > rows(plain)[1]["photographed_places"]

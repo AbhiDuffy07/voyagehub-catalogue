@@ -43,3 +43,15 @@ def test_the_committed_monument_fees_load_and_each_row_has_an_official_https_sou
     assert fees, f"{FILE_NAME} is empty"
     assert all(f.source_url.startswith("https://") and f.date_read for f in fees.values())
     assert b"\r" not in fees_path.read_bytes()
+
+
+def test_every_city_the_overrides_name_has_its_slug_in_the_registry():
+    from catalogue.listings.city_overrides import load_city_overrides
+
+    entries = json.loads(SLUGS.read_text(encoding="utf-8"))["entries"]
+    overrides = load_city_overrides()
+    for page_id in overrides.as_city:
+        assert str(page_id) in entries, f"{page_id} is treated as a city but has no slug"
+    for hub, (slug, title) in overrides.hubs.items():
+        assert entries[str(hub)] == {"slug": slug, "title": title}
+    assert entries["32831"] == {"slug": "singapore", "title": "Singapore"}

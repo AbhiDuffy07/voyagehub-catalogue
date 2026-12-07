@@ -16,6 +16,12 @@ from catalogue.blocks.model import Stop
 from catalogue.blocks.rules import BlockRules
 from catalogue.enrich.inputs import _rows, _sha256, verify_enrich_output
 from catalogue.errors import PipelineError
+from catalogue.listings.city_overrides import (
+    CityOverrides,
+    load_city_overrides,
+    override_article,
+    override_listings,
+)
 
 LISTINGS_FILE = "listings.jsonl"
 FACTS_FILE = "listing_facts.jsonl"
@@ -159,6 +165,7 @@ def _subarticle_stops(
     with_photo: set[tuple],
     with_summary: set[tuple],
     excluded: Counter,
+    overrides: CityOverrides,
 ) -> list[Stop]:
     """Sights that Wikivoyage keeps as their own article under a city (Agra/Taj Mahal)."""
     rule = rules.subarticles
@@ -180,10 +187,17 @@ def _subarticle_stops(
             if country_filter and article.get("tree_country_iso") != country_filter:
                 continue
             parent = by_title.get(article["parent"])
-            if parent is None or parent.get("type") not in rule.parent_types:
+            if parent is None:
+                continue
+            parent_id = parent["wikivoyage_page_id"]
+            if (
+                parent_id not in overrides.owner_of
+            ):  # a borough keeps its type; its hub is the owner
+                parent = override_article(parent, overrides)
+            if parent.get("type") not in rule.parent_types:
                 continue
             page_id = article["wikivoyage_page_id"]
-            owner_id = parent["wikivoyage_page_id"]
+            owner_id = overrides.owner_of.get(parent_id, parent_id)
             if article.get("type") in rule.skip_types:
                 excluded["subarticle_type_skipped"] += 1
                 continue
@@ -248,9 +262,12 @@ def read_stops(
     discover_folder: Path | None = None,
     summaries_folder: Path | None = None,
     slugs_path: Path = SLUGS_PATH,
+    city_overrides: CityOverrides | None = None,
 ) -> tuple[list[Stop], dict[str, int]]:
     """The usable stops (sorted by owner, page, ordinal) and a count of the rest by reason.
-    With `discover_folder`, attraction sub-articles of a city are stops too."""
+    With `discover_folder`, attraction sub-articles of a city are stops too. `city_overrides`
+    (default: config/city_overrides.toml) moves a borough's stops to its hub city."""
+    overrides = city_overrides if city_overrides is not None else load_city_overrides()
     try:
         facts = {(r["page_id"], r["ordinal"]): r for r in _rows(enrich_folder / FACTS_FILE)}
     except (KeyError, TypeError):
@@ -276,7 +293,7 @@ def read_stops(
     stops: list[Stop] = []
     owners: dict[int, tuple[str, str]] = {}
     excluded: Counter = Counter()
-    for row in _rows(listings_folder / LISTINGS_FILE):
+    for row in override_listings(_rows(listings_folder / LISTINGS_FILE), overrides):
         try:
             key = (row["page_id"], row["ordinal"])
             if not all(_whole(v) for v in (*key, row["owner_page_id"])):
@@ -341,6 +358,7 @@ def read_stops(
             with_photo,
             with_summary,
             excluded,
+            overrides,
         )
     names_at: dict[tuple, set[str]] = {}
     for s in stops:

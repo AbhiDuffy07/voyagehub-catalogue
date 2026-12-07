@@ -3,6 +3,8 @@ numbers and costs, clean intros, and no total of 0 without a currency."""
 
 from collections import Counter
 
+import pytest
+
 from catalogue.blocks.build import _hop
 from catalogue.blocks.rules import load_block_rules
 from catalogue.prices.costs import day_cost, estimate_block
@@ -577,3 +579,75 @@ def test_a_sparse_block_row_is_kept_as_stored():
     one = BlockWork(row=row, stops=[stop("see:a", "A", *A), stop("see:b", "B", *B)], estimate=None)
     settled, _ = run([one])
     assert settled.blocks[0].intro == "Stored intro"
+
+
+def _city_with_one_block(tier, second_stop_is_same_place):
+    """One block of two stops; when they are one place after merging, the block is dropped."""
+    listings = [
+        _listing(1, "see:louvre", "Louvre", *A),
+        _listing(
+            2, "see:musee-du-louvre", "Musée du Louvre", *(A if second_stop_is_same_place else B)
+        ),
+    ]
+    facts = {(7, 1): {"instance_of": [], "wikidata_id": "Q19675"}}
+    facts[(7, 2)] = {
+        "instance_of": [],
+        "wikidata_id": "Q19675" if second_stop_is_same_place else "Q2",
+    }
+    block = block_row("paris-a01-morning-01", slot="morning", title="t", intro="i")
+    stops = [
+        stop("see:louvre", "Louvre", *A, ordinal=1),
+        stop(
+            "see:musee-du-louvre",
+            "Musée du Louvre",
+            *(A if second_stop_is_same_place else B),
+            ordinal=2,
+            hop=(
+                0.0 if second_stop_is_same_place else 5.0,
+                0.0 if second_stop_is_same_place else 0.3,
+                "walk",
+            ),
+        ),
+    ]
+    for position, s in enumerate(stops, start=1):
+        s["position"], s["block_id"] = position, block["block_id"]
+    up = build.Upstream(
+        place_listings={7: listings},
+        photos={},
+        summaries={},
+        timezones={},
+        blocks={7: [block]},
+        stops={block["block_id"]: stops},
+        block_costs={block["block_id"]: estimate(block["block_id"], None, 0)},
+        days={7: [day("day:paris-a01-morning-01", block["block_id"])]},
+        bands={},
+        facts=facts,
+        wikidata_labels={"Q19675": "Musée du Louvre"},
+    )
+    row = {
+        "wikivoyage_page_id": 7,
+        "slug": "paris",
+        "title": "Paris",
+        "country_iso": "FR",
+        "tier": tier,
+    }
+    return build.build_city(row, up), up
+
+
+def test_a_plannable_city_left_with_no_block_after_settling_becomes_browse_only():
+    city, up = _city_with_one_block("plannable", second_stop_is_same_place=True)
+    assert city["blocks"] == [] and city["days"] == []
+    assert city["tier"] == "browse_only"
+    assert up.counts["cities_demoted_no_blocks"] == 1
+
+
+def test_a_plannable_city_that_keeps_a_block_stays_plannable():
+    city, up = _city_with_one_block("plannable", second_stop_is_same_place=False)
+    assert len(city["blocks"]) == 1 and city["tier"] == "plannable"
+    assert up.counts["cities_demoted_no_blocks"] == 0
+
+
+@pytest.mark.parametrize("tier", ["browse_only", "not_ready"])
+def test_only_a_plannable_city_is_demoted(tier):
+    city, up = _city_with_one_block(tier, second_stop_is_same_place=True)
+    assert city["tier"] == tier and up.counts["cities_demoted_no_blocks"] == 0

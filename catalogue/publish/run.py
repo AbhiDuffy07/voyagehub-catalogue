@@ -28,6 +28,7 @@ from catalogue.blocks.inputs import (
 )
 from catalogue.enrich.inputs import _rows
 from catalogue.errors import PipelineError
+from catalogue.listings.city_overrides import CityOverrides, load_city_overrides, override_listings
 from catalogue.listings.run import parse_dump_date
 from catalogue.nearby.inputs import PLACES_FILE as NEARBY_PLACES_FILE
 from catalogue.nearby.inputs import extra_places, nearby_for
@@ -115,7 +116,8 @@ class PublishResult:
                 f"removed; {t['blocks_recomputed']} blocks recomputed, "
                 f"{t['blocks_dropped_too_few_stops']} dropped (too few stops), "
                 f"{t['days_recomputed']} days recomputed, {t['days_dropped_no_blocks']} dropped "
-                f"(no block left), {t['cities_lost_all_blocks']} cities lost every block; "
+                f"(no block left), {t['cities_lost_all_blocks']} cities lost every block "
+                f"({t['cities_demoted_no_blocks']} plannable ones now browse only); "
                 f"{t['block_text_rebuilt']} titles or intros rebuilt from clean names; "
                 f"{t['block_costs_without_currency']} block and {t['day_costs_without_currency']} "
                 "day costs with no currency have no total",
@@ -213,8 +215,10 @@ def run_publish_static(
     rules: ReadinessRules | None = None,
     nearby_folder: Path | None = None,
     enrich_folder: Path | None = None,
+    city_overrides: CityOverrides | None = None,
 ) -> PublishResult:
     parse_dump_date(dump_date)
+    overrides = city_overrides if city_overrides is not None else load_city_overrides()
     limits = limits if limits is not None else load_limits()
     rules = rules if rules is not None else load_readiness_rules()
     country_filter = country_iso.upper() if country_iso else None
@@ -289,7 +293,7 @@ def run_publish_static(
         place_rows: list[dict[str, Any]] = []
         notice_of: dict[tuple[int, int], tuple[str, str | None, str | None]] = {}
         extras = extra_places(nearby) if nearby else []
-        for r in [*_rows(listings_folder / LISTINGS_FILE), *extras]:
+        for r in override_listings([*_rows(listings_folder / LISTINGS_FILE), *extras], overrides):
             if r["owner_page_id"] not in wanted:
                 continue
             if r.get("attribution"):
@@ -589,6 +593,7 @@ def run_publish_static(
         "days_recomputed": counts["days_recomputed"],
         "days_dropped_no_blocks": counts["days_dropped_no_blocks"],
         "cities_lost_all_blocks": counts["cities_lost_all_blocks"],
+        "cities_demoted_no_blocks": counts["cities_demoted_no_blocks"],
         "block_text_rebuilt": counts["block_text_rebuilt"],
         "block_costs_without_currency": counts["block_costs_without_currency"],
         "day_costs_without_currency": counts["day_costs_without_currency"],

@@ -1,0 +1,21 @@
+# City overrides (owner ruling 2026-12-07). Nothing here is country-specific in the code; these
+# two kinds of entry are data. Page ids are Wikivoyage page ids (stable across dumps); titles are
+# only there for people to read.
+#
+# as_city: Wikivoyage types the article as a country (or something else), but travellers use it
+# as a city. Its listings are planned, photographed, priced and published like a city's. The
+# article also needs a slug in data/slugs.json (the registry), which this change adds.
+#
+# rollup: a city that is only a hub over borough articles. The boroughs' listings, blocks, prices
+# and photos belong to the hub, and the boroughs are not published as cities of their own (so the
+# same place never shows in two cities). Only the hub needs to exist in the slug registry.
+
+[[as_city]]
+page_id = 32831
+title = "Singapore"
+
+[[rollup]]
+hub = 24468
+hub_title = "New York City"
+hub_slug = "new-york-city"
+members = [4807, 4827, 21171, 28941, 34031]  # Bronx, Brooklyn, Manhattan, Queens, Staten Island

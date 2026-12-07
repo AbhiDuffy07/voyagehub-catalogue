@@ -38,6 +38,12 @@ from catalogue.blocks.inputs import (
 from catalogue.discover.output import write_manifest, write_text
 from catalogue.enrich.inputs import _rows, _sha256
 from catalogue.errors import PipelineError
+from catalogue.listings.city_overrides import (
+    CityOverrides,
+    load_city_overrides,
+    override_article,
+    override_listings,
+)
 from catalogue.listings.output import JsonlWriter
 from catalogue.listings.run import parse_dump_date
 from catalogue.nearby.inputs import PLACES_FILE as NEARBY_PLACES_FILE
@@ -288,8 +294,10 @@ def run_readiness(
     slugs_path: Path = SLUGS_PATH,
     hero_rules: HeroRules | None = None,
     nearby_folder: Path | None = None,
+    city_overrides: CityOverrides | None = None,
 ) -> ReadinessResult:
     parse_dump_date(dump_date)
+    overrides = city_overrides if city_overrides is not None else load_city_overrides()
     rules = rules if rules is not None else load_readiness_rules()
     country_filter = country_iso.upper() if country_iso else None
     for folder, job in (
@@ -346,7 +354,9 @@ def run_readiness(
     try:
         articles = {
             r["wikivoyage_page_id"]: r
-            for r in _rows(discover_folder / ARTICLES_FILE)
+            for r in (
+                override_article(a, overrides) for a in _rows(discover_folder / ARTICLES_FILE)
+            )
             if r.get("wikivoyage_page_id") is not None
             and (country_filter is None or r.get("tree_country_iso") == country_filter)
         }
@@ -357,7 +367,10 @@ def run_readiness(
     try:
         # Listings and `nearby` extra places alike; publish-static leaves an unnamed one out.
         place_owner = place_owners(
-            [*_rows(listings_folder / LISTINGS_FILE), *(extra_places(nearby) if nearby else [])],
+            [
+                *override_listings(_rows(listings_folder / LISTINGS_FILE), overrides),
+                *override_listings(extra_places(nearby) if nearby else [], overrides),
+            ],
             rules.place_sections,
         )
         has_summary = {

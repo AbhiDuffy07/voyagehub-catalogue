@@ -373,3 +373,36 @@ def test_block_stop_rows_carry_the_unesco_flag_and_basis(tmp_path):
     unesco = [s for s in stops if s["unesco"]]
     assert len(unesco) == 1 and unesco[0]["duration_basis"] == "unesco"
     assert all(s["duration_basis"] == "default" for s in stops if not s["unesco"])
+
+
+def test_a_borough_stop_belongs_to_its_hub_city_and_a_country_typed_owner_is_planned(tmp_path):
+    from catalogue.listings.city_overrides import CityOverrides
+
+    hub = (24468, "new-york-city", "New York City", "city")
+    borough = (21171, "manhattan", "Manhattan", "city")
+    republic = (32831, "singapore", "Singapore", "country")
+    rows = [
+        listing_row(1, "Hub Place", owner=hub),
+        listing_row(2, "Borough Place", owner=borough),
+        listing_row(3, "Island Place", owner=republic),
+    ]
+    ov = CityOverrides(
+        as_city=frozenset({32831}),
+        owner_of={21171: 24468},
+        hubs={24468: ("new-york-city", "New York City")},
+    )
+    lis, enr, pho = world(tmp_path, rows)
+
+    plain, plain_excluded = read_stops(lis, enr, pho, "IN", RULES, city_overrides=CityOverrides())
+    assert sorted(s.name for s in plain) == ["Borough Place", "Hub Place"]
+    assert plain_excluded == {"owner_type_not_planned": 1}
+
+    stops, excluded = read_stops(lis, enr, pho, "IN", RULES, city_overrides=ov)
+    by_name = {s.name: s for s in stops}
+    assert sorted(by_name) == ["Borough Place", "Hub Place", "Island Place"]
+    assert by_name["Borough Place"].owner_id == 24468
+    assert (by_name["Borough Place"].owner_slug, by_name["Borough Place"].owner_title) == (
+        "new-york-city",
+        "New York City",
+    )
+    assert by_name["Island Place"].owner_id == 32831 and not excluded
