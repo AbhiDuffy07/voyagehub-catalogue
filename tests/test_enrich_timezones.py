@@ -432,3 +432,19 @@ def test_every_disagreement_is_listed_not_just_a_sample(tmp_path):
     )
     done = run(folder, tmp_path)
     assert len(table(done.output_dir / "timezone_disagreements.csv")) == 600
+
+
+def test_a_browse_article_treated_as_a_city_gets_a_time_zone(enrich_folder, tmp_path):
+    from catalogue.listings.city_overrides import CityOverrides
+
+    plain = run(enrich_folder, tmp_path / "a", city_overrides=CityOverrides())
+    zones = {
+        r["wikivoyage_page_id"] for r in jsonl(plain.output_dir / "destination_timezones.jsonl")
+    }
+    assert 9 not in zones  # a browse article is no destination
+
+    done = run(enrich_folder, tmp_path / "b", city_overrides=CityOverrides(as_city=frozenset({9})))
+    got = {
+        r["wikivoyage_page_id"]: r for r in jsonl(done.output_dir / "destination_timezones.jsonl")
+    }
+    assert got[9]["timezone"] == "Asia/Kolkata" and got[9]["timezone_basis"] == "wikidata_item"
