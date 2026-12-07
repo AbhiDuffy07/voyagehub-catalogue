@@ -165,6 +165,23 @@ def test_names_are_compared_without_case_accents_articles_or_punctuation(rules):
     assert match_name("Le Musée d'Orsay") == match_name("Musee d Orsay")
 
 
+def test_ligatures_are_folded_when_names_are_compared(rules):
+    assert match_name("Sacré-Cœur") == match_name("Sacré Coeur") == "sacre coeur"
+    assert match_name("Æon Flux") == match_name("Aeon Flux")
+    assert match_name("Œuvre") == match_name("oeuvre")
+
+
+def test_sacre_coeur_with_and_without_the_ligature_merges_in_the_same_spot(rules):
+    # Paris: one listing without a Wikidata id, one with; same coordinates, names differ only by
+    # the "oe" ligature and a hyphen
+    a = place("see:sacre-coeur", "Sacré Coeur", lat=48.88672, long=2.34314, photo=False)
+    b = place("see:sacré-cœur", "Sacré-Cœur", lat=48.88672, long=2.34314, qid="Q2362")
+    result = merge_places([a, b], rules)
+    assert keys(result) == ["see:sacré-cœur"]
+    assert result.places[0]["previous_keys"] == ["see:sacre-coeur"]
+    assert result.key_map["see:sacre-coeur"] == "see:sacré-cœur"
+
+
 def test_the_same_name_farther_than_150_metres_does_not_merge(rules):
     a = place("a", "Eiffel Tower", lat=48.8584, long=2.2945)
     b = place("b", "Eiffel Tower", lat=48.8584, long=2.2990)  # about 330 m

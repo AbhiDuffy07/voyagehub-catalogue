@@ -202,6 +202,15 @@ def test_an_edited_input_is_refused(tmp_path):
         run_publish_static(**kwargs)
 
 
+def test_an_edited_listing_prices_file_is_refused(tmp_path):
+    # the block costs are recomputed from it after places are merged: it is checked like the rest
+    kwargs = publishfixture.build(tmp_path)
+    with (kwargs["prices_folder"] / "listing_prices.jsonl").open("a", encoding="utf-8") as f:
+        f.write('{"extra": 1}' + chr(10))
+    with pytest.raises(PipelineError, match="listing_prices.jsonl does not match"):
+        run_publish_static(**kwargs)
+
+
 def test_file_count_limit_stops_the_build(tmp_path):
     kwargs = publishfixture.build(tmp_path)
     with pytest.raises(PipelineError, match="files"):

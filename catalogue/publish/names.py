@@ -52,13 +52,16 @@ def clean_name(raw: Any) -> str | None:
 
 _ARTICLE = re.compile(r"^(?:the|le|la|les|el|los|las|il|der|die|das|l) ")
 _NOT_WORD = re.compile(r"[\W_]+")
+_LIGATURES = str.maketrans({"œ": "oe", "æ": "ae"})  # no accent to strip: fold them to two letters
 
 
 def match_name(raw: Any) -> str:
     """A name reduced for comparing two listings of one place: cleaned, without accents, case,
-    punctuation or a leading article. Empty when nothing is left (such a name never matches)."""
+    ligatures (œ, æ), punctuation or a leading article. Empty when nothing is left (such a name
+    never matches)."""
     text = clean_name(raw) or ""
     text = unicodedata.normalize("NFKD", text)
     text = "".join(ch for ch in text if not unicodedata.combining(ch)).casefold()
+    text = text.translate(_LIGATURES)
     text = _NOT_WORD.sub(" ", text).strip()
     return _ARTICLE.sub("", text).strip()
