@@ -317,14 +317,13 @@ def test_a_previous_state_with_another_schema_version_is_refused(tmp_path):
         run(tmp_path, tag="2", previous_folder=first.output_dir)
 
 
-def test_a_place_photo_that_fails_the_author_rule_is_not_a_photographed_place(tmp_path):
-    # publish-static leaves such a photo out, so readiness must not count it either
+def test_a_place_photo_with_a_junk_author_is_still_a_photographed_place(tmp_path):
+    # publish-static now publishes it, crediting Wikimedia Commons, so readiness counts it
     result, _ = run(tmp_path, bad_author=((1, 1),))
     jaipur = rows(result)[1]
 
-    assert jaipur["photographed_places"] == 2
-    assert "photographed_places" in jaipur["failed_rules"]
-    assert jaipur["tier"] != "plannable"
+    assert jaipur["photographed_places"] == 3
+    assert "photographed_places" not in jaipur["failed_rules"]
 
 
 def _hero_rules_rejecting(tmp_path, name="X.jpg"):
@@ -354,10 +353,9 @@ def test_hero_rejections_do_not_change_the_photographed_places(tmp_path):
     "edits",
     [
         {"commons_file": "Jaipur Montage.jpg"},  # a collage by its file name
-        {"author": "myself", "attribution": "myself"},  # not an author
     ],
 )
-def test_a_hero_that_publish_would_refuse_for_its_name_or_author_is_no_hero(tmp_path, edits):
+def test_a_hero_that_publish_would_refuse_for_its_name_is_no_hero(tmp_path, edits):
     result, _ = run(tmp_path, photo_edits={(1, 0): edits})
     jaipur = rows(result)[1]
 

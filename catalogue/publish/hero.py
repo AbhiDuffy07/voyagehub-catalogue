@@ -29,6 +29,7 @@ HEROES_PATH = Path(__file__).resolve().parent.parent.parent / "overrides" / "rej
 PHOTO_OVERRIDES_PATH = (
     Path(__file__).resolve().parent.parent.parent / "config" / "photo_overrides.toml"
 )
+COMMONS_AUTHOR = "see Wikimedia Commons"  # credited when the author text is junk
 GEOSEARCH_SOURCE = "commons_geosearch"
 CONTENT_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "publish_content.toml"
 
@@ -109,8 +110,8 @@ def load_hero_rules(
 
 
 def hero_problem(row: dict[str, Any], rules: HeroRules) -> str | None:
-    """Why a B6 photo row may not be a hero (`hidden`, `geosearch`, `size`, `override`, `name`,
-    `author`), else None."""
+    """Why a B6 photo row may not be a hero (`hidden`, `geosearch`, `size`, `override`, `name`),
+    else None. A junk author is no reason: the photo is credited to Wikimedia Commons instead."""
     photo = row.get("photo") or {}
     if hide_key(str(photo.get("commons_file") or "")) in rules.hidden:
         return "hidden"
@@ -124,13 +125,14 @@ def hero_problem(row: dict[str, Any], rules: HeroRules) -> str | None:
         return "override"
     if rules.name_pattern.search(name.rsplit(".", 1)[0]):
         return "name"
-    return "author" if author_problem(photo, rules) else None
+    return None
 
 
 def author_problem(photo: dict[str, Any], rules: HeroRules) -> bool:
-    """True when a photo's credit may not be published: no author name, a credit line that points
-    elsewhere or is a pasted caption, an e-mail address (never published) or a very long author.
-    Applies to every published photo, not only heroes."""
+    """True when a photo's author text may not be published as it is: no author name, a credit
+    line that points elsewhere or is a pasted caption, an e-mail address (never published) or a
+    very long author. Such a photo is still published, credited to `COMMONS_AUTHOR` (owner ruling
+    2026-12-07). Applies to every published photo, not only heroes."""
     author = (photo.get("author") or "").strip()
     credit_text = f"{author} {photo.get('attribution') or ''}"  # both are published
     return (

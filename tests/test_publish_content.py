@@ -6,7 +6,7 @@ import json
 from catalogue.listings.wikitext import parse_page
 from catalogue.publish import build as b
 from catalogue.publish.getting_around import excerpt_of, load_content_rules, load_ride_apps
-from catalogue.publish.hero import hero_problem, load_hero_rules
+from catalogue.publish.hero import author_problem, hero_problem, load_hero_rules
 from catalogue.publish.run import run_publish_static
 from tests import publishfixture
 
@@ -55,7 +55,7 @@ def test_a_b6_drop_word_in_the_file_name_is_not_a_hero():
     assert hero_problem(_row("Jaipur city map.jpg"), load_hero_rules()) == "name"
 
 
-def test_a_garbled_or_missing_author_is_not_valid():
+def test_a_garbled_or_missing_author_is_a_junk_author_but_no_reason_to_refuse_a_hero():
     rules = load_hero_rules()
     for author in (
         "see above. Compilation: Indianhilbilly",
@@ -65,7 +65,9 @@ def test_a_garbled_or_missing_author_is_not_valid():
         "Name - Sagnik Samanta Email Address - sagnik1@gmail.com",
         "Abdaal ( talk )M Akhtar",
     ):
-        assert hero_problem(_row(author=author), rules) == "author", author
+        row = _row(author=author)
+        assert author_problem(row["photo"], rules), author
+        assert hero_problem(row, rules) is None, author
 
 
 def _up(photos, listings=()):
@@ -118,17 +120,27 @@ def test_a_city_photo_that_passes_stays_the_hero_with_no_caption():
     assert up.counts["own_hero_rejected_name"] == 0
 
 
-def test_no_valid_city_or_place_photo_leaves_the_hero_empty():
+def test_a_city_photo_with_a_junk_author_is_the_hero_credited_to_commons():
+    up = _up({("article", 7, 0): _row(author="see above")}, [_place(1, "Fort")])
+    hero = b.build_city(CITY, up)["hero"]
+    assert hero["credit"]["author"] == "see Wikimedia Commons"
+    assert hero["credit"]["attribution"] == "Author: see Wikimedia Commons"
+    assert "see above" not in str(hero)
+
+
+def test_no_hero_quality_city_or_place_photo_leaves_the_hero_empty():
     up = _up(
-        {("article", 7, 0): _row(author="see above"), ("listing", 7, 1): _row(hero=False)},
+        {("article", 7, 0): _row(hero=False), ("listing", 7, 1): _row(hero=False)},
         [_place(1, "Fort")],
     )
     assert b.build_city(CITY, up)["hero"] is None
 
 
-def test_a_place_photo_with_a_garbled_author_is_not_used_as_a_fallback_hero():
+def test_a_place_photo_with_a_garbled_author_may_be_the_fallback_hero_credited_to_commons():
     up = _up({("listing", 7, 1): _row(author="see above")}, [_place(1, "Fort")])
-    assert b.fallback_hero(7, up) is None
+    hero = b.fallback_hero(7, up)
+    assert hero["caption"] == "Fort"
+    assert hero["credit"]["author"] == "see Wikimedia Commons"
 
 
 def _geo_row(file="Fort near.jpg", sources=("commons_geosearch",)):
@@ -264,12 +276,12 @@ def test_paragraphs_with_wiki_markup_are_skipped_and_empty_text_gives_none():
     assert excerpt_of("", rules) is None
 
 
-def test_an_email_or_pointer_in_the_attribution_text_is_not_a_valid_hero_credit():
+def test_an_email_or_pointer_in_the_attribution_text_is_a_junk_credit():
     rules = load_hero_rules()
     for text in ("Jane Doe <jane@example.com>, CC BY", "see above, CC BY"):
         row = _row()
         row["photo"]["attribution"] = text
-        assert hero_problem(row, rules) == "author", text
+        assert author_problem(row["photo"], rules), text
 
 
 def test_a_second_get_around_row_for_a_page_keeps_the_first_by_ordinal(tmp_path):

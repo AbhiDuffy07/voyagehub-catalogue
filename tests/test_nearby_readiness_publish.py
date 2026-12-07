@@ -150,8 +150,8 @@ def _published_once_failed(tmp_path):
 
 
 def _second_run(tmp_path, previous, not_reached, **build):
-    # Jaipur loses a photographed place (author rule), so it fails photographed_places.
-    kwargs = rf.build(tmp_path, tag="2", bad_author=((1, 1),), **build)
+    # Jaipur loses a photographed place (no licence), so it fails photographed_places.
+    kwargs = rf.build(tmp_path, tag="2", photo_edits={(1, 1): {"licence_name": ""}}, **build)
     nearby = write_nearby(kwargs["photos_folder"].parent, [], cities_not_reached=list(not_reached))
     add_photos(kwargs["photos_folder"], [], nearby)
     return run_readiness(**kwargs, nearby_folder=nearby, previous_folder=previous)

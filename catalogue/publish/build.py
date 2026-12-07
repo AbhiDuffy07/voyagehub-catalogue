@@ -23,6 +23,7 @@ from catalogue.publish.getting_around import (
     load_ride_apps,
 )
 from catalogue.publish.hero import (
+    COMMONS_AUTHOR,
     HeroRules,
     author_problem,
     hero_problem,
@@ -88,6 +89,7 @@ class Upstream:
     facts: dict[tuple[int, int], dict[str, Any]] = field(
         default_factory=dict
     )  # Wikidata, by listing
+    wikidata_labels: dict[str, str] = field(default_factory=dict)  # English label, by Wikidata id
     categories: Categories = field(default_factory=load_categories)
     merge_rules: MergeRules = field(default_factory=load_merge_rules)
     block_rules: BlockRules = field(default_factory=load_block_rules)
@@ -128,8 +130,9 @@ def _web(url: Any) -> bool:
 def photo_of(
     row: dict[str, Any] | None, counts: Counter, rules: HeroRules | None = None
 ) -> dict[str, Any] | None:
-    """The published form of a photo row, or None. With `rules`, a photo whose author fails the
-    author rule is left out too and counted (place photos; a hero is checked by hero_problem)."""
+    """The published form of a photo row, or None. With `rules`, a photo whose author text fails
+    the author rule is published with the credit "Author: see Wikimedia Commons" (plus its licence
+    and the file page) instead of the junk text, and counted."""
     photo = (row or {}).get("photo")
     if not photo:
         return None
@@ -144,9 +147,9 @@ def photo_of(
     if rules is not None and hide_key(str(photo.get("commons_file") or "")) in rules.hidden:
         counts["photos_hidden_by_override"] += 1
         return None
-    if rules is not None and author_problem(photo, rules):
-        counts["photos_left_out_bad_author"] += 1
-        return None
+    junk_author = rules is not None and author_problem(photo, rules)
+    if junk_author:
+        counts["photos_credit_to_commons"] += 1
     thumb_width, width = photo.get("thumb_width"), photo.get("width")
     if isinstance(thumb_width, int) and isinstance(width, int) and 0 < width < thumb_width:
         thumb_width = width  # a small original is served as it is, not enlarged
@@ -156,11 +159,16 @@ def photo_of(
         "width": photo.get("width"),
         "height": photo.get("height"),
         "credit": {
-            "author": photo.get("author") or None,
+            # junk author text is never published: the licence and the file page say who it is
+            "author": COMMONS_AUTHOR if junk_author else photo.get("author") or None,
             "licence": photo["licence_name"],
             "licence_url": photo.get("licence_url") or None,
             "source_url": photo["description_url"],
-            "attribution": photo.get("attribution") or photo.get("author") or "",
+            "attribution": (
+                f"Author: {COMMONS_AUTHOR}"
+                if junk_author
+                else photo.get("attribution") or photo.get("author") or ""
+            ),
         },
     }
 
@@ -252,7 +260,7 @@ def fallback_hero(pid: int, up: Upstream) -> dict[str, Any] | None:
         row = up.photos.get(("listing", listing["page_id"], listing["ordinal"]))
         if not row or not row.get("hero_quality"):
             continue
-        photo = photo_of(row, Counter())  # a throwaway counter: this is a search, not a use
+        photo = photo_of(row, Counter(), up.hero_rules)  # throwaway counter: a search, not a use
         if photo is None or hero_problem(row, up.hero_rules):
             continue
         name = clean_name(listing["name"])
@@ -272,7 +280,7 @@ def _hero_of(pid: int, up: Upstream) -> dict[str, Any] | None:
         problem = hero_problem(row, up.hero_rules)
         if problem:
             up.counts[f"own_hero_rejected_{problem}"] += 1
-        elif (own := photo_of(row, up.counts)) is not None:
+        elif (own := photo_of(row, up.counts, up.hero_rules)) is not None:
             return {**own, "caption": None}
     return fallback_hero(pid, up)
 
@@ -352,7 +360,7 @@ def build_city(row: dict[str, Any], up: Upstream) -> dict[str, Any]:
         for listing in sorted(entries.values(), key=lambda r: (r["page_id"], r["ordinal"]))
         if (p := _place(listing, up, listing["listing_key"] in stops_by_key)) is not None
     ]
-    merged = merge_places(places, up.merge_rules)
+    merged = merge_places(places, up.merge_rules, up.wikidata_labels)
     places = merged.places
     up.counts["places_merged"] += merged.merged
     up.counts["places"] += len(places)

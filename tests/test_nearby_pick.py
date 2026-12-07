@@ -169,12 +169,16 @@ def test_a_good_file_has_no_problem():
         ({"width": 600, "height": 400}, "below_gate"),
         ({"width": 9000, "height": 2000}, "panorama"),
         ({"width": None}, "no_size"),
-        ({"author": "Unknown author"}, "credit_or_author"),
-        ({"author": "someone@example.invalid"}, "credit_or_author"),
     ],
 )
 def test_every_existing_photo_check_applies(overrides, reason):
     assert problem(info(**overrides)) == reason
+
+
+@pytest.mark.parametrize("author", ["Unknown author", "someone@example.invalid", "myself"])
+def test_a_junk_author_no_longer_blocks_an_extra_photo(author):
+    # owner ruling 2026-12-07: publish credits such a photo to Wikimedia Commons instead
+    assert problem(info(author=author)) is None
 
 
 def test_both_override_lists_apply():

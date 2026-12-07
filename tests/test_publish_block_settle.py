@@ -550,6 +550,7 @@ def test_build_city_settles_blocks_after_merging_two_listings_of_one_place():
         days={7: [day("day:paris-a01-afternoon-01", block["block_id"])]},
         bands={},
         facts=facts,
+        wikidata_labels={"Q1124095": "Musée de Cluny"},
     )
     city = build.build_city(
         {

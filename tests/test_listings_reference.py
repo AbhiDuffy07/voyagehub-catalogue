@@ -84,3 +84,19 @@ def test_a_short_row_or_a_repeated_country_is_refused(tmp_path):
     for path in (short, repeated):
         with pytest.raises(PipelineError):
             load_country_currency(path)
+
+
+# Owner approval 2026-12-07: these 22 codes had no usable currency, so their costs were null.
+_ADDED_CURRENCIES = {
+    "FR": ("EUR", 2), "GF": ("EUR", 2), "MQ": ("EUR", 2), "PM": ("EUR", 2), "RE": ("EUR", 2),
+    "BM": ("BMD", 2), "KY": ("KYD", 2), "HK": ("HKD", 2), "MO": ("MOP", 2), "GI": ("GIP", 2),
+    "NA": ("NAD", 2), "NC": ("XPF", 0), "CK": ("NZD", 2), "FO": ("DKK", 2), "GS": ("GBP", 2),
+    "IM": ("GBP", 2), "PR": ("USD", 2), "VI": ("USD", 2), "PA": ("USD", 2), "SV": ("USD", 2),
+    "TL": ("USD", 2), "ZW": ("USD", 2),
+}  # fmt: skip
+
+
+def test_the_shipped_table_covers_france_and_the_other_codes_added_on_2026_12_07():
+    table = load_country_currency()
+    got = {iso: (table[iso].code, table[iso].exponent) for iso in _ADDED_CURRENCIES if iso in table}
+    assert got == _ADDED_CURRENCIES

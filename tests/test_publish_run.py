@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 
 import pytest
 
@@ -480,38 +481,61 @@ def _listing():
     return {"page_id": 7, "ordinal": 1, "name": "Fort", "listing_key": "see:1", "kind": "see"}
 
 
+def _credit(place):
+    return place["photo"]["credit"]
+
+
 @pytest.mark.parametrize("author", BAD_AUTHORS)
-def test_a_place_photo_that_fails_the_author_rule_is_left_out_and_counted(author):
+def test_a_place_photo_with_a_junk_author_is_published_crediting_commons(author):
     from catalogue.publish import build as b
 
     up = _up_with_photo(author=author, attribution=f"{author}, CC BY-SA 4.0")
+    place = b._place(_listing(), up, is_stop=False)
 
-    assert b._place(_listing(), up, is_stop=False) is None  # not photographed: not a place
-    assert up.counts["photos_left_out_bad_author"] == 1
+    credit = _credit(place)
+    assert credit["author"] == "see Wikimedia Commons"
+    assert credit["attribution"] == "Author: see Wikimedia Commons"
+    assert credit["source_url"] == publishfixture.CREDIT_PHOTO["description_url"]  # the file page
+    assert credit["licence"] == publishfixture.CREDIT_PHOTO["licence_name"]
+    assert credit["licence_url"] == publishfixture.CREDIT_PHOTO["licence_url"]
+    assert up.counts["photos_credit_to_commons"] == 1
     assert up.counts["photos_left_out_no_credit"] == 0
+    if author:
+        assert author not in str(credit)  # the junk text is never published
 
 
 @pytest.mark.parametrize("author", BAD_AUTHORS)
-def test_a_stop_keeps_its_place_but_not_a_photo_that_fails_the_author_rule(author):
+def test_a_stop_gets_the_same_commons_credit_for_a_junk_author(author):
     from catalogue.publish import build as b
 
     up = _up_with_photo(author=author, attribution=f"{author}, CC BY-SA 4.0")
     place = b._place(_listing(), up, is_stop=True)
 
-    assert place is not None and place["photo"] is None
-    assert up.counts["photos_left_out_bad_author"] == 1
+    assert _credit(place)["author"] == "see Wikimedia Commons"
+    assert up.counts["photos_credit_to_commons"] == 1
 
 
-def test_a_place_photo_with_a_real_author_is_kept():
+def test_a_photo_with_no_author_and_no_attribution_is_still_left_out_for_missing_credit():
+    from catalogue.publish import build as b
+
+    up = _up_with_photo(author=None, attribution=None)
+
+    assert b._place(_listing(), up, is_stop=False) is None
+    assert up.counts["photos_left_out_no_credit"] == 1
+    assert up.counts["photos_credit_to_commons"] == 0
+
+
+def test_a_place_photo_with_a_real_author_is_kept_as_it_is():
     from catalogue.publish import build as b
 
     up = _up_with_photo()
 
-    assert b._place(_listing(), up, is_stop=False)["photo"]["credit"]["author"] == "Gerd Eichmann"
-    assert up.counts["photos_left_out_bad_author"] == 0
+    assert _credit(b._place(_listing(), up, is_stop=False))["author"] == "Gerd Eichmann"
+    assert up.counts["photos_credit_to_commons"] == 0
 
 
-def test_an_author_that_says_myself_may_not_be_a_hero():
+def test_an_author_that_says_myself_may_be_a_hero_but_is_credited_to_commons():
+    from catalogue.publish import build as b
     from catalogue.publish import hero
 
     rules = hero.load_hero_rules()
@@ -520,7 +544,23 @@ def test_an_author_that_says_myself_may_not_be_a_hero():
         "photo": {**publishfixture.CREDIT_PHOTO, "author": "myself", "attribution": "myself"},
     }
 
-    assert hero.hero_problem(row, rules) == "author"
+    assert hero.hero_problem(row, rules) is None
+    up = _up_with_photo(author="myself", attribution="myself")
+    up.photos[("article", 7, 0)] = row
+    own = b._hero_of(7, up)
+    assert own["credit"]["author"] == "see Wikimedia Commons"
+    assert own["credit"]["attribution"] == "Author: see Wikimedia Commons"
+
+
+def test_a_photo_on_the_manual_hide_list_is_still_left_out_whatever_its_author(tmp_path):
+    from catalogue.publish import build as b
+    from catalogue.publish.hero import hide_key
+
+    up = _up_with_photo(commons_file="Hidden.jpg", author="myself")
+    up.hero_rules = replace(up.hero_rules, hidden=frozenset({hide_key("Hidden.jpg")}))
+
+    assert b._place(_listing(), up, is_stop=False) is None
+    assert up.counts["photos_hidden_by_override"] == 1
 
 
 def test_the_site_root_has_a_small_landing_page_that_links_the_credits(tmp_path):
