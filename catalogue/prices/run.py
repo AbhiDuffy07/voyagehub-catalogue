@@ -26,6 +26,7 @@ from catalogue.blocks.inputs import LISTINGS_FILE, _verify
 from catalogue.discover.output import write_manifest, write_text
 from catalogue.enrich.inputs import _rows
 from catalogue.errors import PipelineError
+from catalogue.listings.city_overrides import CityOverrides, load_city_overrides, override_listings
 from catalogue.listings.lastedit import LastEdit, age_class
 from catalogue.listings.output import JsonlWriter
 from catalogue.listings.reference import load_country_currency, load_reference
@@ -202,11 +203,11 @@ def _listing_row(
 
 
 def _read_listings(
-    folder: Path, dump_day: date, rules: PriceRules
+    folder: Path, dump_day: date, rules: PriceRules, overrides: CityOverrides
 ) -> list[tuple[dict[str, Any], ListingPrice]]:
     try:
         listed = []
-        for row in _rows(folder / LISTINGS_FILE):
+        for row in override_listings(_rows(folder / LISTINGS_FILE), overrides):
             row["listing_key"], row["price_status"]  # noqa: B018 - a missing field is damage
             listed.append((row, classify_listing(row, dump_day, rules)))
         return listed
@@ -334,9 +335,11 @@ def run_price_bands(
     country_iso: str | None = None,
     rules: PriceRules | None = None,
     fees_path: Path | None = None,
+    city_overrides: CityOverrides | None = None,
 ) -> PriceResult:
     dump_day = parse_dump_date(dump_date)
     rules = rules if rules is not None else load_price_rules()
+    overrides = city_overrides if city_overrides is not None else load_city_overrides()
     country_filter = country_iso.upper() if country_iso else None
     hashes = {
         LISTINGS_FILE: _verify(listings_folder, LISTINGS_FILE, "fetch-listings", country_filter),
@@ -357,7 +360,7 @@ def run_price_bands(
     reference = load_reference()
     exps = reference.exponents
     currency_of = load_country_currency()
-    listed = _read_listings(listings_folder, dump_day, rules)
+    listed = _read_listings(listings_folder, dump_day, rules, overrides)
     fees_file = fees_path if fees_path is not None else fees_module.FEES_PATH
     fees = load_official_fees(fees_file, today=today)
     if fees_file.is_file():

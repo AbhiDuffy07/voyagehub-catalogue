@@ -37,6 +37,7 @@ import tzfpy
 from catalogue.discover.output import _csv_text, write_manifest, write_text
 from catalogue.enrich.inputs import _rows, verify_enrich_output
 from catalogue.errors import PipelineError
+from catalogue.listings.city_overrides import CityOverrides, load_city_overrides
 from catalogue.listings.output import JsonlWriter
 from catalogue.listings.run import _safe_cell, parse_dump_date
 from catalogue.progress import Progress
@@ -126,7 +127,7 @@ def _point(row: dict[str, Any]) -> tuple[float | None, float | None, bool]:
     return lat, lon, False
 
 
-def _destination_rows(folder: Path) -> list[dict[str, Any]]:
+def _destination_rows(folder: Path, as_city: frozenset[int]) -> list[dict[str, Any]]:
     rows = []
     for row in _rows(folder / "destination_facts.jsonl"):
         try:
@@ -135,7 +136,7 @@ def _destination_rows(folder: Path) -> list[dict[str, Any]]:
             raise PipelineError("destination_facts.jsonl has a damaged row") from None
         if not isinstance(page_id, int):
             raise PipelineError("destination_facts.jsonl has a damaged row")
-        if role in DESTINATION_ROLES:
+        if role in DESTINATION_ROLES or page_id in as_city:  # as_city: config/city_overrides.toml
             rows.append(row)
     return sorted(rows, key=lambda r: r["wikivoyage_page_id"])
 
@@ -222,8 +223,10 @@ def run_derive_timezone(
     country_iso: str | None = None,
     locate: Callable[[float, float], tuple[str, ...]] | None = None,
     data_version: str | None = None,
+    city_overrides: CityOverrides | None = None,
 ) -> TimezoneResult:
     parse_dump_date(dump_date)
+    overrides = city_overrides if city_overrides is not None else load_city_overrides()
     country_filter = country_iso.upper() if country_iso else None
     manifest_sha, input_hashes = verify_enrich_output(
         enrich_folder, country_filter, ("destination_facts.jsonl",)
@@ -231,7 +234,7 @@ def run_derive_timezone(
     locate = locate if locate is not None else lookup_zones
     data_version = data_version if data_version is not None else tzfpy.data_version()
     known = frozenset(available_timezones())
-    destinations = _destination_rows(enrich_folder)
+    destinations = _destination_rows(enrich_folder, overrides.as_city)
 
     decided: list[dict[str, Any]] = []
     progress = Progress("destinations", len(destinations))

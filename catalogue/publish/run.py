@@ -28,6 +28,7 @@ from catalogue.blocks.inputs import (
 )
 from catalogue.enrich.inputs import _rows
 from catalogue.errors import PipelineError
+from catalogue.listings.city_overrides import CityOverrides, load_city_overrides, override_listings
 from catalogue.listings.run import parse_dump_date
 from catalogue.nearby.inputs import PLACES_FILE as NEARBY_PLACES_FILE
 from catalogue.nearby.inputs import extra_places, nearby_for
@@ -104,17 +105,19 @@ class PublishResult:
                 f"{t['cities'] - t['cities_without_point']} of {t['cities']} cities have one",
                 f"photos {t['photos']}, summaries {t['summaries']}; left out for missing credit: "
                 f"{t['photos_left_out_no_credit']} photos, "
-                f"{t['photos_left_out_bad_author']} photos (author rule), "
                 f"{t['photos_hidden_by_override']} photos (manual hide), "
                 f"{t['summaries_left_out_no_credit']} summaries; left out as vandalised "
                 f"(reject list) {t['summaries_left_out_rejected']}, as a web address "
                 f"{t['summaries_left_out_junk_url']}",
+                f"photos with a junk author credited to Wikimedia Commons: "
+                f"{t['photos_credit_to_commons']}",
                 f"blocks after merging places: {t['block_stops_repeated_removed']} repeated stops "
                 f"and {t['block_stops_in_other_block_removed']} stops held by another block "
                 f"removed; {t['blocks_recomputed']} blocks recomputed, "
                 f"{t['blocks_dropped_too_few_stops']} dropped (too few stops), "
                 f"{t['days_recomputed']} days recomputed, {t['days_dropped_no_blocks']} dropped "
-                f"(no block left), {t['cities_lost_all_blocks']} cities lost every block; "
+                f"(no block left), {t['cities_lost_all_blocks']} cities lost every block "
+                f"({t['cities_demoted_no_blocks']} plannable ones now browse only); "
                 f"{t['block_text_rebuilt']} titles or intros rebuilt from clean names; "
                 f"{t['block_costs_without_currency']} block and {t['day_costs_without_currency']} "
                 "day costs with no currency have no total",
@@ -212,8 +215,10 @@ def run_publish_static(
     rules: ReadinessRules | None = None,
     nearby_folder: Path | None = None,
     enrich_folder: Path | None = None,
+    city_overrides: CityOverrides | None = None,
 ) -> PublishResult:
     parse_dump_date(dump_date)
+    overrides = city_overrides if city_overrides is not None else load_city_overrides()
     limits = limits if limits is not None else load_limits()
     rules = rules if rules is not None else load_readiness_rules()
     country_filter = country_iso.upper() if country_iso else None
@@ -288,7 +293,7 @@ def run_publish_static(
         place_rows: list[dict[str, Any]] = []
         notice_of: dict[tuple[int, int], tuple[str, str | None, str | None]] = {}
         extras = extra_places(nearby) if nearby else []
-        for r in [*_rows(listings_folder / LISTINGS_FILE), *extras]:
+        for r in override_listings([*_rows(listings_folder / LISTINGS_FILE), *extras], overrides):
             if r["owner_page_id"] not in wanted:
                 continue
             if r.get("attribution"):
@@ -362,6 +367,7 @@ def run_publish_static(
             if r.get("listing_key") in stop_keys
         }
         facts: dict[tuple[int, int], dict[str, Any]] = {}
+        labels: dict[str, str] = {}
         if enrich_folder is not None:
             listed = {
                 (r["page_id"], r["ordinal"]) for rows in place_listings.values() for r in rows
@@ -373,6 +379,8 @@ def run_publish_static(
                         "instance_of": r.get("instance_of") or [],
                         "wikidata_id": r.get("wikidata_id"),
                     }
+                    if isinstance(r.get("wikidata_id"), str) and isinstance(r.get("label"), str):
+                        labels[r["wikidata_id"]] = r["label"]
         points: dict[int, tuple[float, float]] = {}
         if enrich_folder is not None and _lists_output(enrich_folder, DEST_FACTS_FILE):
             for r in _rows(enrich_folder / DEST_FACTS_FILE):
@@ -405,6 +413,7 @@ def run_publish_static(
         sections=sections,
         country_names=country_names,
         facts=facts,
+        wikidata_labels=labels,
         listing_prices=listing_prices,
     )
     files: dict[str, bytes] = {}
@@ -572,7 +581,7 @@ def run_publish_static(
         "photos": counts["photos"],
         "summaries": counts["summaries"],
         "photos_left_out_no_credit": counts["photos_left_out_no_credit"],
-        "photos_left_out_bad_author": counts["photos_left_out_bad_author"],
+        "photos_credit_to_commons": counts["photos_credit_to_commons"],
         "photos_hidden_by_override": counts["photos_hidden_by_override"],
         "summaries_left_out_no_credit": counts["summaries_left_out_no_credit"],
         "summaries_left_out_rejected": counts["summaries_left_out_rejected"],
@@ -584,6 +593,7 @@ def run_publish_static(
         "days_recomputed": counts["days_recomputed"],
         "days_dropped_no_blocks": counts["days_dropped_no_blocks"],
         "cities_lost_all_blocks": counts["cities_lost_all_blocks"],
+        "cities_demoted_no_blocks": counts["cities_demoted_no_blocks"],
         "block_text_rebuilt": counts["block_text_rebuilt"],
         "block_costs_without_currency": counts["block_costs_without_currency"],
         "day_costs_without_currency": counts["day_costs_without_currency"],

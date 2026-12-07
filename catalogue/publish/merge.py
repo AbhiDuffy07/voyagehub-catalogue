@@ -6,6 +6,7 @@ mapped to the survivor in `key_map` (block stops use it). Nothing here is countr
 """
 
 import tomllib
+from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -21,7 +22,6 @@ MERGE_RULES_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "p
 class MergeRules:
     by_wikidata: bool
     wikidata_max_km: float
-    wikidata_near_km: float
     by_name: bool
     name_max_km: float
 
@@ -38,15 +38,14 @@ def load_merge_rules(path: Path = MERGE_RULES_PATH) -> MergeRules:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         by_wikidata, by_name = data["by_wikidata"], data["by_name"]
         wikidata_km, name_km = data["wikidata_max_km"], data["name_max_km"]
-        near_km = data["wikidata_near_km"]
     except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
         raise PipelineError("place_merge.toml is missing or damaged") from None
     if not isinstance(by_wikidata, bool) or not isinstance(by_name, bool):
         raise PipelineError("place_merge.toml: by_wikidata and by_name need true or false")
-    for value in (wikidata_km, name_km, near_km):
+    for value in (wikidata_km, name_km):
         if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
             raise PipelineError("place_merge.toml: the distance limits need a number above 0")
-    return MergeRules(by_wikidata, float(wikidata_km), float(near_km), by_name, float(name_km))
+    return MergeRules(by_wikidata, float(wikidata_km), by_name, float(name_km))
 
 
 def _km(a: dict[str, Any], b: dict[str, Any]) -> float | None:
@@ -55,14 +54,17 @@ def _km(a: dict[str, Any], b: dict[str, Any]) -> float | None:
     return haversine_km(a["lat"], a["long"], b["lat"], b["long"])
 
 
-def _agree(a: set[str], b: set[str]) -> bool:
-    """One name's words are all in the other's ("Louvre" in "Musée du Louvre")."""
-    return bool(a) and bool(b) and (a <= b or b <= a)
-
-
-def merge_places(places: list[dict[str, Any]], rules: MergeRules) -> MergeResult:
+def merge_places(
+    places: list[dict[str, Any]],
+    rules: MergeRules,
+    labels: Mapping[str, str] | None = None,
+) -> MergeResult:
+    """`labels` maps a Wikidata id to its English label. Two places with one id merge when their
+    names are the same (compared by `match_name`), or when one of the two names is the label; the
+    merged place then keeps the label's name. Without a label, differing names never merge."""
+    labels = labels or {}
     count = len(places)
-    words = [set(match_name(p["name"]).split()) for p in places]
+    folded = [match_name(p["name"]) for p in places]
     parent = list(range(count))
     qids: list[set[str]] = [{p["wikidata"]} if p.get("wikidata") else set() for p in places]
 
@@ -85,17 +87,17 @@ def merge_places(places: list[dict[str, Any]], rules: MergeRules) -> MergeResult
         for i, p in enumerate(places):
             if p.get("wikidata"):
                 by_qid.setdefault(p["wikidata"], []).append(i)
-        for members in by_qid.values():
+        for qid, members in by_qid.items():
             for n, i in enumerate(members):
                 for j in members[n + 1 :]:
                     km = _km(places[i], places[j])
+                    if km is not None and km > rules.wikidata_max_km:
+                        continue  # one item linked to a place in another spot: a wrong link
                     # one Wikidata item is often linked to a neighbouring town or to a sibling
-                    # part, so the names must agree or the places must be on the same spot
-                    near = km is not None and km <= rules.wikidata_near_km
-                    agree = _agree(words[i], words[j]) and (
-                        km is None or km <= rules.wikidata_max_km
-                    )
-                    if agree or near:
+                    # part, so differing names merge only when one of them is the item's label
+                    label = match_name(labels.get(qid))
+                    same = bool(folded[i]) and folded[i] == folded[j]
+                    if same or (label and label in (folded[i], folded[j])):
                         union(i, j)
     if rules.by_name:
         by_label: dict[str, list[int]] = {}
@@ -122,9 +124,14 @@ def merge_places(places: list[dict[str, Any]], rules: MergeRules) -> MergeResult
 
     survivors: dict[int, dict[str, Any]] = {}
     key_map: dict[str, str] = {}
-    for members in components.values():
+    for root, members in components.items():
         best = min(members, key=preference)
         winner = dict(places[best])
+        qid = next(iter(qids[root]), None)  # a merged group holds at most one id
+        label = match_name(labels.get(qid)) if qid else ""
+        named = [i for i in sorted(members) if label and folded[i] == label]
+        if named:
+            winner["name"] = places[named[0]]["name"]  # the label's name is the one kept
         previous = {k for i in members for k in places[i].get("previous_keys", [])}
         previous |= {places[i]["key"] for i in members if i != best}
         winner["previous_keys"] = sorted(previous)

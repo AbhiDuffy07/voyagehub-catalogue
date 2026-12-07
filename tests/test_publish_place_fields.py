@@ -43,13 +43,16 @@ def _build(tmp_path, facts=None, **overrides):
     return run_publish_static(**kwargs), kwargs
 
 
-def _fact(ordinal, instance_of, qid, page_id=1):
-    return {
+def _fact(ordinal, instance_of, qid, page_id=1, label=None):
+    fact = {
         "page_id": page_id,
         "ordinal": ordinal,
         "instance_of": instance_of,
         "wikidata_id": qid,
     }
+    if label is not None:
+        fact["label"] = label
+    return fact
 
 
 # --- the model --------------------------------------------------------------------------------
@@ -99,6 +102,24 @@ def test_places_get_category_and_qid_from_the_wikidata_facts(tmp_path):
     assert places["Fort 3"]["wikidata"] is None
     assert all(p["previous_keys"] == [] for p in places.values())
     assert all("category_secondary" in p for p in places.values())
+
+
+def test_the_wikidata_label_of_each_place_reaches_the_merge(tmp_path, monkeypatch):
+    seen = []
+    real = build.merge_places
+
+    def spy(places, rules, labels=None):
+        seen.append(dict(labels or {}))
+        return real(places, rules, labels)
+
+    monkeypatch.setattr(build, "merge_places", spy)
+    facts = [
+        _fact(1, [], "Q7", label="Fort One"),
+        _fact(2, [], "Q8", label="Fort Two"),
+        _fact(3, [], "Q9"),
+    ]
+    _build(tmp_path, facts=facts)
+    assert seen and all(labels == {"Q7": "Fort One", "Q8": "Fort Two"} for labels in seen)
 
 
 def test_a_place_that_is_not_matched_has_no_category(tmp_path):

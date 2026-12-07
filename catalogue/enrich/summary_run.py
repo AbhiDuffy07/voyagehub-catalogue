@@ -39,6 +39,7 @@ from catalogue.errors import PipelineError
 from catalogue.http import PoliteClient
 from catalogue.listings.output import JsonlWriter
 from catalogue.listings.run import _safe_cell, parse_dump_date
+from catalogue.publish.names import match_name
 
 SCHEMA_VERSION = 1
 LISTING_KINDS = frozenset({"see", "do"})
@@ -62,6 +63,7 @@ class Subject:
     country_iso: str | None
     wikidata_id: str | None
     title: str  # the English Wikipedia title Wikidata names
+    name: str | None = None  # an article's own (Wikivoyage) name; None for a listing
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,6 +102,7 @@ def _subjects(folder: Path) -> list[Subject]:
                     row.get("tree_country_iso"),
                     row.get("wikidata_id"),
                     title,
+                    row.get("title") if isinstance(row.get("title"), str) else None,
                 )
             )
     for row in _rows(folder / "listing_facts.jsonl"):
@@ -124,6 +127,15 @@ def _subjects(folder: Path) -> list[Subject]:
     return sorted(subjects, key=lambda s: (s.page_id, s.ordinal))
 
 
+def _same_name_redirect(subject: Subject, page: PageSummary) -> bool:
+    """True when an article's Wikipedia redirect lands on a page named like the city itself.
+    Listings never qualify: their redirects often point at something broader."""
+    if subject.kind != "article" or not subject.name or not page.title:
+        return False
+    wanted = match_name(subject.name)
+    return bool(wanted) and wanted == match_name(page.title)
+
+
 def _row(
     subject: Subject, page: PageSummary, rules: SummaryRules, dump_date: str, read_at: str
 ) -> dict[str, Any]:
@@ -137,7 +149,7 @@ def _row(
         flags.append("disambiguation")
     elif not page.extract:
         flags.append("empty_extract")
-    elif not page.redirected:
+    elif not page.redirected or _same_name_redirect(subject, page):
         if page.revision_id is None:
             # Every row with text must carry a permalink to the revision it came from.
             flags.append("no_revision")
@@ -147,7 +159,11 @@ def _row(
                 flags.append("very_short")
             if has_extract_gap(lead):
                 flags.append("extract_gap")
-    if page.redirected:
+    if page.redirected and lead is not None:
+        # Owner ruling 2026-12-07: a city whose Wikidata page redirects to a page carrying the
+        # city's own name (Tokyo Proper -> Tokyo) keeps the text; this flag marks the exception.
+        flags.append("redirected_same_name")
+    elif page.redirected:
         # Owner ruling 2026-11-12: a page reached through a redirect often describes something
         # broader or different (a lake's summary is its town's), so its text is held back. The
         # row keeps the flag and the target; `redirected_candidates.csv` shows what was held.
@@ -255,7 +271,7 @@ def run_wikipedia_summary(
         for subject in subjects:
             page = pages[subject.title]
             row = _row(subject, page, rules, dump_date, read_at)
-            if page.redirected and page.status == "ok" and page.extract:
+            if "redirected" in row["flags"] and page.status == "ok" and page.extract:
                 held.append(
                     [
                         subject.kind,

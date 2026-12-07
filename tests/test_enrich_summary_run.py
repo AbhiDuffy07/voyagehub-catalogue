@@ -409,3 +409,56 @@ def test_a_manifest_whose_hashes_are_not_a_table_is_a_clear_error(client, enrich
 
 def test_the_summary_line_counts_flag_occurrences_not_rows(result):
     assert "flag occurrences" in result.summary()
+
+
+def _same_name_run(client, tmp_path, *, city, enwiki, target, listings=()):
+    folder = write_enrich_output(
+        tmp_path / "enrich" / "20261101-IN",
+        destinations=[destination_row(1, city, enwiki=enwiki)],
+        listings=list(listings),
+    )
+    pages = {
+        target: wiki("Tokyo is the capital and largest city of Japan, on Honshu.\nSecond.", 700)
+    }
+    with respx.mock:
+        respx.get(ENWIKI).mock(
+            side_effect=fake_wikipedia_summaries(
+                pages, redirects={enwiki or "Tokyo Proper": target}
+            )
+        )
+        return run(client, folder, tmp_path)
+
+
+def test_a_city_redirect_to_a_page_with_the_cities_own_name_keeps_its_text(client, tmp_path):
+    done = _same_name_run(client, tmp_path, city="Tokyo", enwiki="Tokyo Proper", target="Tokyo")
+    row = rows(done)[(1, 0)]
+    assert row["lead_text"] == "Tokyo is the capital and largest city of Japan, on Honshu.\nSecond."
+    assert row["summary"] == "Tokyo is the capital and largest city of Japan, on Honshu."
+    assert row["flags"] == ["redirected_same_name"]
+    assert row["permalink"].endswith("title=Tokyo&oldid=700") and row["attribution"]
+    assert table(done.output_dir / "redirected_candidates.csv") == []
+
+
+def test_the_same_name_test_ignores_case_accents_and_punctuation(client, tmp_path):
+    done = _same_name_run(client, tmp_path, city="Tōkyō", enwiki="Old", target="Tokyo")
+    assert rows(done)[(1, 0)]["flags"] == ["redirected_same_name"]
+
+
+def test_a_city_redirect_to_a_differently_named_page_is_still_held_back(client, tmp_path):
+    done = _same_name_run(client, tmp_path, city="Tokyo", enwiki="Edo", target="Tokyo Bay")
+    row = rows(done)[(1, 0)]
+    assert row["flags"] == ["redirected"] and row["lead_text"] is None
+    assert len(table(done.output_dir / "redirected_candidates.csv")) == 1
+
+
+def test_a_listing_redirect_is_still_held_back_even_with_the_same_name(client, tmp_path):
+    done = _same_name_run(
+        client,
+        tmp_path,
+        city="Elsewhere",
+        enwiki=None,
+        target="Tokyo",
+        listings=[listing_fact(1, 1, "see:tokyo", enwiki="Tokyo Proper")],
+    )
+    row = rows(done)[(1, 1)]
+    assert row["flags"] == ["redirected"] and row["lead_text"] is None
