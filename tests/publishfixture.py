@@ -328,6 +328,7 @@ def build(tmp_path: Path) -> dict:
             "city_price_bands.jsonl": rf.jsonl(prices / "city_price_bands.jsonl", bands),
             "block_costs.jsonl": rf.jsonl(prices / "block_costs.jsonl", costs),
             "day_costs.jsonl": rf.jsonl(prices / "day_costs.jsonl", days),
+            "listing_prices.jsonl": rf.jsonl(prices / "listing_prices.jsonl", []),
         },
         inputs_sha256={
             "listings.jsonl": rf.sha(lis / "listings.jsonl"),

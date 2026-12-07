@@ -60,6 +60,7 @@ READINESS_FILE = "city_readiness.jsonl"
 STOPS_FILE = "day_block_stops.jsonl"
 SECTIONS_FILE = "sections.jsonl"
 BANDS_FILE = "city_price_bands.jsonl"
+LISTING_PRICES_FILE = "listing_prices.jsonl"
 COSTS_FILE = "block_costs.jsonl"
 DAY_COSTS_FILE = "day_costs.jsonl"
 FACTS_FILE = "listing_facts.jsonl"  # enrich-wikidata: Wikidata classes and QID per listing
@@ -108,6 +109,15 @@ class PublishResult:
                 f"{t['summaries_left_out_no_credit']} summaries; left out as vandalised "
                 f"(reject list) {t['summaries_left_out_rejected']}, as a web address "
                 f"{t['summaries_left_out_junk_url']}",
+                f"blocks after merging places: {t['block_stops_repeated_removed']} repeated stops "
+                f"and {t['block_stops_in_other_block_removed']} stops held by another block "
+                f"removed; {t['blocks_recomputed']} blocks recomputed, "
+                f"{t['blocks_dropped_too_few_stops']} dropped (too few stops), "
+                f"{t['days_recomputed']} days recomputed, {t['days_dropped_no_blocks']} dropped "
+                f"(no block left), {t['cities_lost_all_blocks']} cities lost every block; "
+                f"{t['block_text_rebuilt']} titles or intros rebuilt from clean names; "
+                f"{t['block_costs_without_currency']} block and {t['day_costs_without_currency']} "
+                "day costs with no currency have no total",
             ]
         )
 
@@ -235,7 +245,7 @@ def run_publish_static(
         CHECKS_FILE: _verify(checks_folder, CHECKS_FILE, "auto-check", country_filter),
         TIMEZONES_FILE: _verify_timezones(timezones_folder, country_filter),
     }
-    for name in (BANDS_FILE, COSTS_FILE, DAY_COSTS_FILE):
+    for name in (BANDS_FILE, COSTS_FILE, DAY_COSTS_FILE, LISTING_PRICES_FILE):
         _verify(prices_folder, name, "price-bands", country_filter)
     _lineage(
         readiness_manifest,
@@ -337,6 +347,12 @@ def run_publish_static(
             (r for r in _rows(prices_folder / BANDS_FILE) if r["owner_page_id"] in wanted),
             "owner_page_id",
         )
+        stop_points = {(s["page_id"], s["ordinal"]) for rows in stops.values() for s in rows}
+        listing_prices = {
+            (r["page_id"], r["ordinal"]): r
+            for r in _rows(prices_folder / LISTING_PRICES_FILE)
+            if (r["page_id"], r["ordinal"]) in stop_points
+        }
         stop_keys = {
             s["listing_key"] for rows in stops.values() for s in rows if s.get("listing_key")
         }
@@ -389,6 +405,7 @@ def run_publish_static(
         sections=sections,
         country_names=country_names,
         facts=facts,
+        listing_prices=listing_prices,
     )
     files: dict[str, bytes] = {}
     index_cities: list[dict[str, Any]] = []
@@ -560,6 +577,16 @@ def run_publish_static(
         "summaries_left_out_no_credit": counts["summaries_left_out_no_credit"],
         "summaries_left_out_rejected": counts["summaries_left_out_rejected"],
         "summaries_left_out_junk_url": counts["summaries_left_out_junk_url"],
+        "block_stops_repeated_removed": counts["block_stops_repeated_removed"],
+        "block_stops_in_other_block_removed": counts["block_stops_in_other_block_removed"],
+        "blocks_recomputed": counts["blocks_recomputed"],
+        "blocks_dropped_too_few_stops": counts["blocks_dropped_too_few_stops"],
+        "days_recomputed": counts["days_recomputed"],
+        "days_dropped_no_blocks": counts["days_dropped_no_blocks"],
+        "cities_lost_all_blocks": counts["cities_lost_all_blocks"],
+        "block_text_rebuilt": counts["block_text_rebuilt"],
+        "block_costs_without_currency": counts["block_costs_without_currency"],
+        "day_costs_without_currency": counts["day_costs_without_currency"],
         "largest_city_bytes": max(
             (len(d) for n, d in files.items() if n.startswith("cities/")), default=0
         ),

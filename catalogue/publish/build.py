@@ -10,7 +10,10 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from catalogue.blocks.inputs import _point
+from catalogue.blocks.rules import BlockRules, load_block_rules
 from catalogue.errors import PipelineError
+from catalogue.prices.pricing import PriceRules, load_price_rules
+from catalogue.publish.block_settle import BlockWork, SettleContext, settle_blocks
 from catalogue.publish.categories import Categories, load_categories
 from catalogue.publish.getting_around import (
     ContentRules,
@@ -87,6 +90,11 @@ class Upstream:
     )  # Wikidata, by listing
     categories: Categories = field(default_factory=load_categories)
     merge_rules: MergeRules = field(default_factory=load_merge_rules)
+    block_rules: BlockRules = field(default_factory=load_block_rules)
+    price_rules: PriceRules = field(default_factory=load_price_rules)
+    listing_prices: dict[tuple[int, int], dict[str, Any]] = field(
+        default_factory=dict
+    )  # listing_prices.jsonl rows by (page id, ordinal), for the stops of published blocks
 
 
 _QID = re.compile(r"^Q[1-9][0-9]*$")
@@ -351,35 +359,51 @@ def build_city(row: dict[str, Any], up: Upstream) -> dict[str, Any]:
     up.counts["places_with_category"] += sum(1 for p in places if p["category"])
     up.counts["places_without_category"] += sum(1 for p in places if not p["category"])
     up.counts["places_with_wikidata"] += sum(1 for p in places if p["wikidata"])
-    blocks = [
-        {
-            "id": b["block_id"],
-            "slot": b["slot"],
-            "title": b.get("title"),
-            "intro": b.get("intro"),
-            "minutes": b.get("minutes"),
-            "stop_count": b.get("stop_count"),
-            "walk_km": b.get("walk_km"),
-            "day_trip": b.get("day_trip"),
-            "stops": [
+    drafts = [
+        BlockWork(
+            row=b,
+            stops=[
                 {
+                    **s,
                     "key": merged.key_map.get(s.get("listing_key"), s.get("listing_key")),
                     "name": stop_name(s["name"], up),
-                    "lat": s.get("lat"),
-                    "long": s.get("long"),
-                    "minutes_min": s.get("minutes_min"),
-                    "minutes_max": s.get("minutes_max"),
                 }
                 for s in sorted(up.stops.get(b["block_id"], []), key=lambda s: s["position"])
             ],
-            "cost": _cost(up.block_costs.get(b["block_id"])),
-        }
+            estimate=up.block_costs.get(b["block_id"]),
+        )
         for b in sorted(up.blocks.get(pid, []), key=lambda b: b["block_id"])
     ]
-    days = [
-        {"id": d["day_id"], "block_ids": d["block_ids"], "cost": _cost(d)}
-        for d in sorted(up.days.get(pid, []), key=lambda d: d["day_id"])
+    bands_of_city = {
+        (pid, r.get("kind"), r.get("currency"), r.get("group")): r for r in up.bands.get(pid, [])
+    }
+    settled = settle_blocks(
+        drafts,
+        sorted(up.days.get(pid, []), key=lambda d: d["day_id"]),
+        SettleContext(up.block_rules, up.price_rules, up.listing_prices),
+        bands_of_city,
+        up.counts,
+    )
+    up.counts["cities_lost_all_blocks"] += bool(drafts) and not settled.blocks
+    blocks = [
+        {
+            "id": w.row["block_id"],
+            "slot": w.row["slot"],
+            "title": w.title,
+            "intro": w.intro,
+            "minutes": w.minutes,
+            "stop_count": len(w.stops),
+            "walk_km": w.walk_km,
+            "day_trip": w.row.get("day_trip"),
+            "stops": [
+                {k: s.get(k) for k in ("key", "name", "lat", "long", "minutes_min", "minutes_max")}
+                for s in w.stops
+            ],
+            "cost": _cost(w.estimate),
+        }
+        for w in settled.blocks
     ]
+    days = [{"id": d.day_id, "block_ids": d.block_ids, "cost": _cost(d.cost)} for d in settled.days]
     bands = [
         {k: b.get(k) for k in BAND_FIELDS}
         for b in sorted(up.bands.get(pid, []), key=lambda b: (b["kind"], b["group"], b["basis"]))
