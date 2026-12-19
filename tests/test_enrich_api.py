@@ -360,10 +360,10 @@ def test_the_too_busy_search_code_is_left_to_its_own_handler(client):
 @respx.mock
 def test_http_5xx_that_outlasts_the_clients_own_retries_is_retried_by_api_get(client):
     waits = []
-    replies = [httpx.Response(503)] * 4 + [httpx.Response(200, json={"ok": 1})]
+    replies = [httpx.Response(503)] * 6 + [httpx.Response(200, json={"ok": 1})]
     route = respx.get(URL).mock(side_effect=replies)
     assert api_get(client, URL, {"action": "query"}, sleep=waits.append) == {"ok": 1}
-    assert route.call_count == 5
+    assert route.call_count == 7  # six attempts by the client, then one more by api_get
     assert waits == [5.0]
 
 

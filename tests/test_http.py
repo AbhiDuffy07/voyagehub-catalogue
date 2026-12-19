@@ -5,6 +5,7 @@ import httpx
 import pytest
 import respx
 
+from catalogue.errors import PipelineError
 from catalogue.http import PoliteClient, RateLimitedError, UpstreamError
 from catalogue.settings import load_settings, user_agent
 
@@ -38,6 +39,7 @@ def fake_time():
 
 
 def make_client(settings, fake_time, **kwargs):
+    kwargs.setdefault("jitter", lambda: 0.0)  # no random spread unless a test asks for it
     return PoliteClient(settings, sleep=fake_time.sleep, clock=fake_time.clock, **kwargs)
 
 
@@ -130,7 +132,7 @@ def test_a_429_that_never_clears_gives_up_after_the_retries(settings, fake_time)
     with pytest.raises(RateLimitedError):
         make_client(settings, fake_time).get(URL)
 
-    assert route.call_count == 4  # the first try and three retries
+    assert route.call_count == 6  # the first try and five retries
 
 
 @respx.mock
@@ -163,7 +165,7 @@ def test_timeouts_are_retried_then_reported_without_leaking_the_contact(settings
     with pytest.raises(UpstreamError) as error:
         make_client(settings, fake_time).get(URL)
 
-    assert route.call_count == 4
+    assert route.call_count == 6
     assert error.value.status is None
     assert EMAIL not in str(error.value)
 
@@ -193,3 +195,135 @@ def test_never_more_than_three_requests_at_once(settings):
         thread.join()
 
     assert state["max_active"] == 3
+
+
+def _retry_waits(fake_time):
+    """Sleeps that are retry waits: the request spacing (0.3 s) is not one."""
+    return [seconds for seconds in fake_time.sleeps if seconds >= 1]
+
+
+@respx.mock
+def test_a_read_timeout_then_success_is_retried(settings, fake_time):
+    route = respx.get(URL).mock(
+        side_effect=[httpx.ReadTimeout("slow"), httpx.Response(200, json={"ok": True})]
+    )
+    client = make_client(settings, fake_time)
+
+    response = client.get(URL)
+
+    assert response.status_code == 200
+    assert route.call_count == 2
+    assert (client.retries, client.gave_up) == (1, 0)
+
+
+@respx.mock
+def test_connect_errors_are_retried(settings, fake_time):
+    route = respx.get(URL).mock(
+        side_effect=[httpx.ConnectError("down"), httpx.Response(200, json={})]
+    )
+
+    make_client(settings, fake_time).get(URL)
+
+    assert route.call_count == 2
+
+
+@respx.mock
+def test_a_429_with_retry_after_waits_that_long_and_counts_the_retry(settings, fake_time):
+    respx.get(URL).mock(
+        side_effect=[
+            httpx.Response(429, headers={"Retry-After": "9"}),
+            httpx.Response(200, json={}),
+        ]
+    )
+    client = make_client(settings, fake_time)
+
+    client.get(URL)
+
+    assert 9 in fake_time.sleeps
+    assert client.retries == 1
+
+
+@respx.mock
+def test_a_503_with_retry_after_waits_that_long(settings, fake_time):
+    respx.get(URL).mock(
+        side_effect=[
+            httpx.Response(503, headers={"Retry-After": "11"}),
+            httpx.Response(200, json={}),
+        ]
+    )
+
+    make_client(settings, fake_time).get(URL)
+
+    assert 11 in fake_time.sleeps
+
+
+@respx.mock
+def test_a_503_then_success_is_retried(settings, fake_time):
+    route = respx.get(URL).mock(side_effect=[httpx.Response(503), httpx.Response(200, json={})])
+    client = make_client(settings, fake_time)
+
+    client.get(URL)
+
+    assert route.call_count == 2
+    assert (client.retries, client.gave_up) == (1, 0)
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 410])
+def test_other_4xx_are_never_retried(settings, fake_time, status):
+    route = respx.get(URL).respond(status)
+    client = make_client(settings, fake_time)
+
+    with pytest.raises(UpstreamError) as error:
+        client.get(URL)
+
+    assert route.call_count == 1
+    assert error.value.status == status
+    assert (client.retries, client.gave_up) == (0, 0)
+
+
+@respx.mock
+def test_all_attempts_failing_raises_the_pipeline_error_and_counts_it(settings, fake_time):
+    route = respx.get(URL).respond(503)
+    client = make_client(settings, fake_time)
+
+    with pytest.raises(PipelineError) as error:
+        client.get(URL)
+
+    assert route.call_count == 6
+    assert (client.retries, client.gave_up) == (5, 1)
+    assert EMAIL not in str(error.value)
+
+
+@respx.mock
+def test_back_off_doubles_from_two_seconds_and_is_capped_at_120(settings, fake_time):
+    respx.get(URL).mock(side_effect=httpx.ReadTimeout("slow"))
+
+    with pytest.raises(UpstreamError):
+        make_client(settings, fake_time, max_retries=9).get(URL)
+
+    assert _retry_waits(fake_time) == [2, 4, 8, 16, 32, 64, 120, 120, 120]
+
+
+@respx.mock
+def test_jitter_spreads_the_wait_but_never_passes_the_cap(settings, fake_time):
+    respx.get(URL).mock(side_effect=httpx.ReadTimeout("slow"))
+
+    with pytest.raises(UpstreamError):
+        make_client(settings, fake_time, max_retries=9, jitter=lambda: 1.0).get(URL)
+
+    waits = _retry_waits(fake_time)
+    assert waits[0] > 2  # spread upward from the plain 2 s
+    assert max(waits) == 120
+
+
+@respx.mock
+def test_close_prints_only_counts(settings, fake_time, capsys):
+    respx.get(URL).mock(side_effect=[httpx.ReadTimeout("slow"), httpx.Response(200, json={})])
+    client = make_client(settings, fake_time)
+    client.get(URL)
+
+    client.close()
+
+    out = capsys.readouterr().out.strip()
+    assert out == "http retries: 1, gave up: 0"
