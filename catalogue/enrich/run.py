@@ -45,7 +45,7 @@ from catalogue.enrich.inputs import (
     verify_inputs,
 )
 from catalogue.enrich.items import ItemsResult, fetch_items
-from catalogue.enrich.kindmap import load_kind_map
+from catalogue.enrich.kindmap import load_fallback_kinds, load_kind_map
 from catalogue.enrich.links import LinkResult, resolve_wikipedia_links
 from catalogue.enrich.rules import EnrichRules, load_enrich_rules
 from catalogue.errors import PipelineError
@@ -129,6 +129,7 @@ def _provenance(
 def _item_fields(
     item: ItemFacts | None,
     kind_map: Mapping[str, str],
+    fallback_kinds: Mapping[str, str],
     tally: Tally,
     key_country: str | None,
     items: Mapping[str, ItemFacts],
@@ -136,7 +137,7 @@ def _item_fields(
     """The facts every row carries when it has an item, and the flags found while reading them."""
     flags: list[str] = []
     unesco = unesco_status(item, items)
-    kind, kind_flags = kind_of(item, kind_map)
+    kind, kind_flags = kind_of(item, kind_map, fallback_kinds)
     flags += [*unesco.flags, *kind_flags]
     if item is not None:
         tally.unesco[_unesco_kind(unesco)] += 1
@@ -146,7 +147,7 @@ def _item_fields(
             tally.heritage[(key_country or NO_COUNTRY, designation)].add(item.qid)
         if kind is None:
             for cls in item.instance_of:
-                if cls not in kind_map:
+                if cls not in kind_map and cls not in fallback_kinds:
                     tally.unmapped[cls].add(item.qid)
     fields = {
         "is_unesco": unesco.is_unesco,
@@ -237,6 +238,8 @@ def run_enrich_wikidata(
     data_date = parse_dump_date(dump_date)
     rules = rules if rules is not None else load_enrich_rules()
     quality_rules = quality_rules if quality_rules is not None else load_rules()
+    # a caller's own kind map stands alone; the committed one comes with its fallback table
+    fallback_kinds = load_fallback_kinds() if kind_map is None else {}
     kind_map = kind_map if kind_map is not None else load_kind_map()
     country_filter = country_iso.upper() if country_iso else None
 
@@ -339,6 +342,7 @@ def run_enrich_wikidata(
                 country_qid,
                 items,
                 kind_map,
+                fallback_kinds,
                 rules,
                 tally,
                 dump_date,
@@ -381,7 +385,9 @@ def run_enrich_wikidata(
                 disagreement_km=rules.disagreement_km,
                 max_precision=rules.max_precision_degrees,
             )
-            fields, extra = _item_fields(item, kind_map, tally, x.country_iso, items)
+            fields, extra = _item_fields(
+                item, kind_map, fallback_kinds, tally, x.country_iso, items
+            )
             if decision.filled and source == "wikipedia_link" and item is not None:
                 # Owner ruling 2026-11-12: a coordinate that came through a wikipedia= link is not
                 # filled, because a link can name a broad article (a lake for a camp beside it).
@@ -487,6 +493,7 @@ def _article_row(
     country_qid: Mapping[str, str],
     items: Mapping[str, ItemFacts],
     kind_map: Mapping[str, str],
+    fallback_kinds: Mapping[str, str],
     rules: EnrichRules,
     tally: Tally,
     dump_date: str,
@@ -530,7 +537,7 @@ def _article_row(
         zone = timezone_of(item, items, country_item)
         flags += zone.flags
         tally.timezone_basis[zone.basis or "none"] += 1
-    fields, extra = _item_fields(item, kind_map, tally, a.tree_country_iso, items)
+    fields, extra = _item_fields(item, kind_map, fallback_kinds, tally, a.tree_country_iso, items)
     flags += extra
     coordinate = _coordinate_fields(own, decision)
     if decision is None and item is not None and item.coordinate is not None:

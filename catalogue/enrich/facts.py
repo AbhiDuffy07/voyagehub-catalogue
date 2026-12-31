@@ -70,13 +70,17 @@ def unesco_status(
 
 
 def kind_of(
-    item: ItemFacts | None, kind_map: Mapping[str, str]
+    item: ItemFacts | None,
+    kind_map: Mapping[str, str],
+    fallback: Mapping[str, str] | None = None,
 ) -> tuple[str | None, tuple[str, ...]]:
     """The place kind from the item's classes. None when no class is mapped; None and a flag when
-    mapped classes disagree."""
+    mapped classes disagree. `fallback` is asked only when `kind_map` has none of the classes."""
     if item is None:
         return None, ()
     kinds = {kind_map[q] for q in item.instance_of if q in kind_map}
+    if not kinds and fallback:
+        kinds = {fallback[q] for q in item.instance_of if q in fallback}
     if not kinds:
         return None, ()
     if len(kinds) > 1:

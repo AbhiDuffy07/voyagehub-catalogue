@@ -46,7 +46,7 @@ from catalogue.enrich.claims import ItemFacts, parse_item
 from catalogue.enrich.facts import kind_of
 from catalogue.enrich.inputs import _rows, verify_enrich_output
 from catalogue.enrich.items import WIKIDATA_API
-from catalogue.enrich.kindmap import load_kind_map
+from catalogue.enrich.kindmap import load_fallback_kinds, load_kind_map
 from catalogue.errors import PipelineError
 from catalogue.http import PoliteClient
 from catalogue.listings.keys import key_slug
@@ -447,7 +447,7 @@ def run_nearby(
     selection: SelectionRules = load_selection_rules()
     hero: HeroRules = load_hero_rules()
     blocks: BlockRules = load_block_rules()
-    kind_map = load_kind_map()
+    kind_map, fallback_kinds = load_kind_map(), load_fallback_kinds()
     country_filter = country_iso.upper() if country_iso else None
 
     inputs = {
@@ -680,7 +680,7 @@ def run_nearby(
                     continue
                 point = (item.coordinate.lat, item.coordinate.lon)
                 words = place_words(item.label, selection)
-                place_kind, _ = kind_of(item, kind_map)
+                place_kind, _ = kind_of(item, kind_map, fallback_kinds)
                 # the listing decides what kind of place it is, so any item kind will do
                 same = (
                     _listing_of_item(

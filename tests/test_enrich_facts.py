@@ -4,7 +4,7 @@ import pytest
 
 from catalogue.enrich.claims import parse_item
 from catalogue.enrich.facts import UnescoStatus, fee_summary, kind_of, timezone_of, unesco_status
-from catalogue.enrich.kindmap import load_kind_map
+from catalogue.enrich.kindmap import load_fallback_kinds, load_kind_map
 from catalogue.errors import PipelineError
 from tests.apifakes import (
     entity,
@@ -351,9 +351,24 @@ def test_a_year_only_wikidata_date_counts_as_not_dated():
     ],
 )
 def test_the_committed_kind_map_knows_sights_the_india_run_never_met(qid, kind):
-    assert load_kind_map()[qid] == kind
+    found = kind_of(item({"P31": [item_claim(qid)]}), load_kind_map(), load_fallback_kinds())
+    assert found == (kind, ())
+
+
+def test_a_fallback_class_never_takes_a_kind_away():
+    castle_museum = item({"P31": [item_claim("Q23413"), item_claim("Q33506")]})
+    assert kind_of(castle_museum, load_kind_map(), load_fallback_kinds()) == ("museum", ())
+
+
+def test_a_class_in_both_kind_tables_is_refused(tmp_path):
+    both = '[kinds]\nmuseum = ["Q1"]\n[fallback_kinds]\nsight = ["Q1"]\n'
+    with pytest.raises(PipelineError, match="both"):
+        load_fallback_kinds(write(tmp_path, both))
 
 
 @pytest.mark.parametrize("qid", ["Q12280", "Q79007", "Q23442", "Q41176", "Q27686"])
 def test_broad_classes_stay_without_a_kind(qid):
-    assert qid not in load_kind_map()  # bridge, street, island, building, hotel
+    assert qid not in {
+        **load_kind_map(),
+        **load_fallback_kinds(),
+    }  # bridge, street, island, building, hotel
