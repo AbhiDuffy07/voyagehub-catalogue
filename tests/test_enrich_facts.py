@@ -336,3 +336,24 @@ def test_a_year_only_wikidata_date_counts_as_not_dated():
     )
     summary = fee_summary(fee_item(claim), inr_units(), DATA_DATE)
     assert summary.has_fee and not summary.dated and not summary.within_two_years
+
+
+@pytest.mark.parametrize(
+    ("qid", "kind"),
+    [
+        ("Q23413", "fort_palace"),  # castle
+        ("Q427287", "religious"),  # wat
+        ("Q2680845", "religious"),  # Chinese temple
+        ("Q1970365", "museum"),  # natural history museum
+        ("Q2281788", "sight"),  # public aquarium
+        ("Q179049", "park_nature"),  # nature reserve
+        ("Q1440300", "viewpoint"),  # observation tower
+    ],
+)
+def test_the_committed_kind_map_knows_sights_the_india_run_never_met(qid, kind):
+    assert load_kind_map()[qid] == kind
+
+
+@pytest.mark.parametrize("qid", ["Q12280", "Q79007", "Q23442", "Q41176", "Q27686"])
+def test_broad_classes_stay_without_a_kind(qid):
+    assert qid not in load_kind_map()  # bridge, street, island, building, hotel
