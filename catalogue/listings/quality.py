@@ -26,6 +26,8 @@ EARTH_RADIUS_KM = 6371.0088
 SAME_PLACE_KM = 0.15
 RULES_PATH = Path(__file__).resolve().parent.parent.parent / "config" / "listing_quality.toml"
 _WIKIDATA = re.compile(r"[Qq][1-9][0-9]*")
+# a name that is one link to a listing by its Wikidata id: [[Paris/8th arrondissement#Q1165526|...]]
+_ITEM_LINK = re.compile(r"\s*\[\[[^\[\]|#]*#([Qq][1-9][0-9]*)\|[^\[\]|]*\]\]\s*")
 _EMAIL_PART = re.compile(r"[^@\s,;:<>]+")
 _NAME_MARKUP = re.compile(r"\[\[|\]\]|\{\{|\}\}|<[^>]+>|''")
 
@@ -152,6 +154,15 @@ def valid_wikidata(value: str) -> str:
     """The upper-case Wikidata ID, or an empty string when there is none or it is malformed."""
     value = value.strip()
     return value.upper() if _WIKIDATA.fullmatch(value) else ""
+
+
+def wikidata_from_link(name: str) -> str:
+    """The Wikidata ID a listing's name links to, or an empty string. A city page names a place
+    that is described on a district page as a link to that listing, whose anchor is its Wikidata
+    ID. Only a name that is one such link counts: a link inside a longer name may be to something
+    else."""
+    match = _ITEM_LINK.fullmatch(name)
+    return match.group(1).upper() if match else ""
 
 
 # --- the Wikidata gap ---------------------------------------------------------------------------

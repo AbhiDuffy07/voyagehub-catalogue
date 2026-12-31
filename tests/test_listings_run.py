@@ -421,3 +421,17 @@ def test_a_page_that_breaks_while_its_rows_are_built_leaves_no_partial_rows(worl
     for name in ("listings", "sections", "markers"):
         assert all(r["page_title"] != "Kochi" for r in jsonl(result.output_dir / f"{name}.jsonl"))
     assert {"Beach", "Paddle"} <= {r["name"] for r in listings(result)}
+
+
+def test_an_id_in_the_names_link_fills_an_empty_wikidata_field_and_never_changes_the_key(tmp_path):
+    link = "[[Kochi/Fort Kochi#Q111|Dutch Palace]]"
+    text = (
+        f"Port city.\n== See ==\n{{{{see|name={link}}}}}\n"
+        "{{see|name=[[Kochi/Fort Kochi#Q222|Basilica]]|wikidata=Q333}}"
+    )
+    result = run(make_world(tmp_path, [page("Kochi", text, page_id=3)]))
+    first, second = listings(result)
+    assert first["wikidata"] == "Q111" and "wikidata_from_link" in first["quality_flags"]
+    assert first["listing_key"] == "see:kochi-fort-kochi-q111-dutch-palace"
+    assert second["wikidata"] == "Q333"  # an id the editors gave wins
+    assert "wikidata_from_link" not in second["quality_flags"]

@@ -35,6 +35,7 @@ from catalogue.listings.quality import (
     parse_coordinate,
     shape_flags,
     valid_wikidata,
+    wikidata_from_link,
 )
 from catalogue.listings.reference import Reference, load_reference
 from catalogue.listings.rollup import Owner, resolve_owner
@@ -242,6 +243,7 @@ def _build_page(
             )
             point = parse_coordinate(fields["lat"], fields["long"])
             distance = round(distance_km(page_point, point), 3) if page_point and point else None
+            linked = "" if fields["wikidata"].strip() else wikidata_from_link(fields["name"])
             base = f"{listing.kind}:{key_slug(fields['name'])}"
             built.key_inputs.append(
                 KeyInput(
@@ -255,6 +257,8 @@ def _build_page(
                     address=fields["address"],
                 )
             )
+            if linked:  # after the key, which never changes
+                fields = {**fields, "wikidata": linked}
             built.dup_inputs.append(
                 DupInput(
                     scope=owner.page_id if owner else dump_page.page_id,
@@ -268,13 +272,16 @@ def _build_page(
                     from_marker=listing.from_marker,
                 )
             )
+            quality = _quality_fields(fields, point, distance, row["type"], rules)
+            if linked:
+                quality["quality_flags"].append("wikidata_from_link")
             built.listings.append(
                 {
                     **page_fields,
                     **prov,
                     **fields,
                     **read.fields,
-                    **_quality_fields(fields, point, distance, row["type"], rules),
+                    **quality,
                     "coord_distance_km": distance,
                     "kind": listing.kind,
                     "listing_type": listing.listing_type,

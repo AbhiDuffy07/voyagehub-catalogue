@@ -12,6 +12,7 @@ from catalogue.listings.quality import (
     load_rules,
     normalised_name,
     shape_flags,
+    wikidata_from_link,
 )
 
 RULES = QualityRules(version=3, far_km={"city": 100.0, "park": 60.0})
@@ -353,3 +354,23 @@ def test_the_rules_loader_reports_a_malformed_file_as_a_pipeline_error(tmp_path)
         load_rules(write(tmp_path, 'rules_version = 1\ncoordinates = "x"\n'))
     with pytest.raises(PipelineError):
         load_rules(write(tmp_path, "rules_version = 1\n[coordinates]\nfar_km = 5\n"))
+
+
+# --- a Wikidata id inside the name's link --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [
+        ("[[Paris/8th arrondissement#Q1165526|Jacquemart-Andre Museum]]", "Q1165526"),
+        (" [[Paris/7th arrondissement#q243|Eiffel Tower]] ", "Q243"),
+        ("[[Paris/8th arrondissement#See|Jacquemart-Andre Museum]]", ""),  # a section, no id
+        ("[[Paris/8th arrondissement#Q0|Zero]]", ""),
+        ("Cafe in [[Paris/8th arrondissement#Q1165526|Jacquemart-Andre Museum]]", ""),
+        ("[[Paris#Q1|One]] and [[Paris#Q2|Two]]", ""),
+        ("Q1165526", ""),
+        ("", ""),
+    ],
+)
+def test_the_id_is_read_only_when_the_whole_name_is_one_link_to_an_item(name, expected):
+    assert wikidata_from_link(name) == expected
