@@ -11,7 +11,9 @@
 # (owner ruling 2026-12-07). The merged place keeps the label's name ("Eiffel Tower" and "La Tour
 # Eiffel" merge as "Eiffel Tower"; "Museum Triangle" and "Museo del Prado" merge as "Museo del
 # Prado"). Two places with the same name (compared the same way) and no shared id merge when they
-# are within `name_max_km`. A name match never merges two places whose Wikidata ids differ, and a
+# are within `name_max_km`. Two places also merge when the other name an editor gave one of them (the
+# listing's `alt`) is the name of the other and they are within `alt_max_km` ("Dom umenia Fatra",
+# alt "Fatra House of Art"). A name match never merges two places whose Wikidata ids differ, and a
 # merge never joins two different ids, even through a third place without one.
 #
 # Why differing names need the label: one item is often linked to a neighbouring town, or to a
@@ -27,3 +29,6 @@ by_wikidata = true
 wikidata_max_km = 1.0   # same id and agreeing names, but farther apart than this: a wrong link
 by_name = true
 name_max_km = 0.15      # same name and 150 m or less apart (both need coordinates)
+# 50 m, not 150: on the live catalogue of 2026-12-19 every same-block pair up to 46 m was one place,
+# while 54 m (a museum and its ship) and 64 m (a pond and the concerts beside it) were two.
+alt_max_km = 0.05

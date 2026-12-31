@@ -360,7 +360,8 @@ def build_city(row: dict[str, Any], up: Upstream) -> dict[str, Any]:
         for listing in sorted(entries.values(), key=lambda r: (r["page_id"], r["ordinal"]))
         if (p := _place(listing, up, listing["listing_key"] in stops_by_key)) is not None
     ]
-    merged = merge_places(places, up.merge_rules, up.wikidata_labels)
+    alts = {key: listing.get("alt") for key, listing in entries.items() if listing.get("alt")}
+    merged = merge_places(places, up.merge_rules, up.wikidata_labels, alts)
     places = merged.places
     up.counts["places_merged"] += merged.merged
     up.counts["places"] += len(places)

@@ -341,6 +341,7 @@ def test_the_name_rule_can_be_switched_off(rules):
         ("wikidata_max_km = 1.0", "wikidata_max_km = -1"),
         ("name_max_km = 0.15", "name_max_km = 'near'"),
         ("by_name = true", "by_name = 1"),
+        ("alt_max_km = 0.05", "alt_max_km = 0"),
     ],
 )
 def test_a_damaged_merge_config_is_refused(tmp_path, old, new):
@@ -442,3 +443,55 @@ def test_two_different_wikidata_ids_are_never_joined_through_a_place_without_one
     result = merge_places([a, middle, b], rules)
     assert sorted(keys(result)) == ["a", "b"]
     assert result.places[0]["previous_keys"] == ["m"]  # it joined the first, never both
+
+
+# --- by the listing's other name (`alt`) ---------------------------------------------------------
+
+METRE = 1 / 111_195  # degrees of latitude
+
+
+def _alt_pair(metres, qids=(None, None)):
+    return [
+        place("see:dom-umenia-fatra", "Dom umenia Fatra", qid=qids[0]),
+        place("see:fatra-house", "Fatra House of Art", lat=48.86 + metres * METRE, qid=qids[1]),
+    ]
+
+
+@pytest.mark.parametrize("qids", [(None, None), ("Q1", None), (None, "Q1"), ("Q1", "Q1")])
+def test_a_place_whose_other_name_is_the_name_next_door_is_the_same_place(rules, qids):
+    alts = {"see:dom-umenia-fatra": "Fatra House of Art"}
+    result = merge_places(_alt_pair(40, qids), rules, {}, alts)
+    assert keys(result) == ["see:dom-umenia-fatra"]
+    assert result.key_map["see:fatra-house"] == "see:dom-umenia-fatra"
+
+
+def test_the_other_name_works_from_either_listing(rules):
+    result = merge_places(_alt_pair(0), rules, {}, {"see:fatra-house": "DOM UMENIA FATRA"})
+    assert len(result.places) == 1
+
+
+def test_the_other_name_never_joins_distant_places_other_ids_or_unknown_points(rules):
+    alts = {"see:dom-umenia-fatra": "Fatra House of Art"}
+    assert len(merge_places(_alt_pair(54), rules, {}, alts).places) == 2  # Elissa, 54 m away
+    assert len(merge_places(_alt_pair(0, ("Q1", "Q2")), rules, {}, alts).places) == 2
+    no_point = _alt_pair(0)
+    no_point[1] |= {"lat": None, "long": None}
+    assert len(merge_places(no_point, rules, {}, alts).places) == 2
+
+
+def test_two_places_with_the_same_other_name_or_an_empty_one_do_not_merge(rules):
+    same = {"see:dom-umenia-fatra": "Art house", "see:fatra-house": "Art house"}
+    assert len(merge_places(_alt_pair(0), rules, {}, same).places) == 2
+    empty = {"see:dom-umenia-fatra": "", "see:fatra-house": None}
+    assert len(merge_places(_alt_pair(0), rules, {}, empty).places) == 2
+
+
+def test_build_city_reads_the_other_name_of_a_listing():
+    first = _listing(1, "see:poznanski", "Poznański Palace")
+    second = _listing(2, "see:muzeum", "Muzeum Historii") | {"alt": "Poznanski Palace"}
+    row = {"wikivoyage_page_id": 7, "slug": "lodz", "title": "Łódź", "country_iso": "PL"}
+    photos = {("listing", 7, n): _photo_row() for n in (1, 2)}
+    city = build.build_city(row | {"tier": "browse_only"}, _up([first, second], photos, {}))
+    assert [p["key"] for p in city["places"]] == ["see:poznanski"]
+    assert city["places"][0]["previous_keys"] == ["see:muzeum"]
+    assert "alt" not in city["places"][0]

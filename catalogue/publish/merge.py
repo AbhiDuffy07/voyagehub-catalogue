@@ -24,6 +24,7 @@ class MergeRules:
     wikidata_max_km: float
     by_name: bool
     name_max_km: float
+    alt_max_km: float
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,14 +39,15 @@ def load_merge_rules(path: Path = MERGE_RULES_PATH) -> MergeRules:
         data = tomllib.loads(path.read_text(encoding="utf-8"))
         by_wikidata, by_name = data["by_wikidata"], data["by_name"]
         wikidata_km, name_km = data["wikidata_max_km"], data["name_max_km"]
+        alt_km = data["alt_max_km"]
     except (OSError, tomllib.TOMLDecodeError, KeyError, TypeError):
         raise PipelineError("place_merge.toml is missing or damaged") from None
     if not isinstance(by_wikidata, bool) or not isinstance(by_name, bool):
         raise PipelineError("place_merge.toml: by_wikidata and by_name need true or false")
-    for value in (wikidata_km, name_km):
+    for value in (wikidata_km, name_km, alt_km):
         if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
             raise PipelineError("place_merge.toml: the distance limits need a number above 0")
-    return MergeRules(by_wikidata, float(wikidata_km), by_name, float(name_km))
+    return MergeRules(by_wikidata, float(wikidata_km), by_name, float(name_km), float(alt_km))
 
 
 def _km(a: dict[str, Any], b: dict[str, Any]) -> float | None:
@@ -58,10 +60,13 @@ def merge_places(
     places: list[dict[str, Any]],
     rules: MergeRules,
     labels: Mapping[str, str] | None = None,
+    alts: Mapping[str, str | None] | None = None,
 ) -> MergeResult:
     """`labels` maps a Wikidata id to its English label. Two places with one id merge when their
     names are the same (compared by `match_name`), or when one of the two names is the label; the
-    merged place then keeps the label's name. Without a label, differing names never merge."""
+    merged place then keeps the label's name. Without a label, differing names never merge
+    by id. `alts` maps a place key to the listing's other name (Wikivoyage's `alt`): a place whose
+    other name is the name of a place on the same spot is that place."""
     labels = labels or {}
     count = len(places)
     folded = [match_name(p["name"]) for p in places]
@@ -99,8 +104,8 @@ def merge_places(
                     same = bool(folded[i]) and folded[i] == folded[j]
                     if same or (label and label in (folded[i], folded[j])):
                         union(i, j)
+    by_label: dict[str, list[int]] = {}
     if rules.by_name:
-        by_label: dict[str, list[int]] = {}
         for i, p in enumerate(places):
             label = match_name(p["name"])
             if label:
@@ -114,6 +119,24 @@ def merge_places(
                     km = _km(a, b)
                     if km is not None and km <= rules.name_max_km:
                         union(i, j)
+
+    if alts:
+        by_label = {}
+        for i, name in enumerate(folded):
+            if name:
+                by_label.setdefault(name, []).append(i)
+        for i, p in enumerate(places):
+            for j in by_label.get(match_name(alts.get(p["key"])), []):
+                other = places[j]
+                if i == j or (
+                    p.get("wikidata")
+                    and other.get("wikidata")
+                    and p["wikidata"] != other["wikidata"]
+                ):
+                    continue
+                km = _km(p, other)
+                if km is not None and km <= rules.alt_max_km:
+                    union(i, j)
 
     components: dict[int, list[int]] = {}
     for i in range(count):
