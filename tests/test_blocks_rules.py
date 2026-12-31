@@ -1,6 +1,6 @@
 import pytest
 
-from catalogue.blocks.rules import load_block_rules
+from catalogue.blocks.rules import BLOCK_RULES_PATH, load_block_rules
 from catalogue.enrich.kindmap import MAPPABLE_KINDS
 from catalogue.errors import PipelineError
 
@@ -8,7 +8,7 @@ RULES = load_block_rules()
 
 
 def test_committed_rules_load_with_version_and_reasons():
-    assert RULES.version == 2
+    assert RULES.version == 3
     assert RULES.travel.detour_factor == 1.3 and RULES.travel.walk_kmh == 4.5
     assert RULES.areas.walk_radius_km == 1.2
     assert (RULES.blocks.min_stops, RULES.blocks.max_stops) == (2, 4)
@@ -90,3 +90,19 @@ def test_a_durations_file_without_the_unesco_table_is_refused(tmp_path):
     bad.write_text(text[:cut] + "\n" + text[text.index("[defaults.see]") :], encoding="utf-8")
     with pytest.raises(PipelineError, match="unesco"):
         load_block_rules(durations_path=bad)
+
+
+def test_classes_that_are_not_places_are_ids_with_a_reason_and_never_visitor_classes(tmp_path):
+    from catalogue.enrich.kindmap import load_kind_map
+    from catalogue.publish.categories import load_categories
+
+    rules = load_block_rules()
+    assert "Q7540126" in rules.not_a_place and rules.reasons["not_a_place"]
+    categories = load_categories()
+    visitor = set(load_kind_map()) | set(categories.class_to_category) | categories.weak
+    assert not rules.not_a_place & visitor
+    path = tmp_path / "block_rules.toml"
+    text = BLOCK_RULES_PATH.read_text(encoding="utf-8").replace('"Q7540126"', '"7540126"')
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(PipelineError, match="not_a_place"):
+        load_block_rules(path)

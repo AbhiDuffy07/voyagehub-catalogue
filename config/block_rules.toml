@@ -2,7 +2,7 @@
 # together with its reason, and bump rules_version. B7 (routing) is deferred, so every travel figure
 # is a straight-line distance times a detour factor and is always labelled "estimate".
 
-rules_version = 2
+rules_version = 3
 
 [eligible]
 # Only listings under these kinds of owner page are planned (a city). Parks, regions and rural
@@ -17,6 +17,30 @@ shared_coordinate_names = 3
 reason = """Blocks are for see/do stops with a trusted point in a city. A coordinate two sources \
 disagree on, or one that is invalid or came through an unverified link, is never guessed; the stop \
 is counted under its reason and left out."""
+
+[not_a_place]
+# A listing whose Wikidata item is one of these, and nothing a visitor goes to see (no class of
+# config/kind_map.toml or config/categories.toml), is no stop. It stays a place card.
+classes = [
+  "Q7540126",   # headquarters
+  "Q3917681",   # embassy
+  "Q132241",    # festival
+  "Q868557",    # music festival
+  "Q220505",    # film festival
+  "Q1656682",   # event
+  "Q11483816",  # annual event
+  "Q15275719",  # recurring event
+  "Q18608583",  # recurring sporting event
+  "Q476028",    # association football club
+  "Q13027888",  # baseball team
+  "Q4498974",   # ice hockey team
+  "Q2367225",   # university and college sports club
+]
+reason = """The World Heritage Centre (a UNESCO office in Paris) was a stop in a day block. An \
+office, an event that is over on most days and a sports club (not its stadium) cannot be visited \
+on a given morning. 281 stops of the live catalogue of 2026-12-19. Left out on purpose, because \
+samples showed many real sights under them: organization, nonprofit, business, person, village, \
+hotel, station, airport."""
 
 [subarticles]
 # An article that is a sight in its own right (the Taj Mahal is the article "Agra/Taj Mahal", not a
