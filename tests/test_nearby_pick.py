@@ -8,6 +8,8 @@ from catalogue.nearby.pick import (
     KnownPlace,
     OtherPlace,
     accept_hits,
+    name_words_of,
+    names_listing,
     nearest_city,
     photo_problem,
     place_words,
@@ -233,3 +235,28 @@ def test_the_centre_index_agrees_with_a_full_scan_at_the_poles():
     assert CentreIndex(centres).nearest(point, 8.0, 1) == nearest_city(point, centres) == 2
     north = {1: (89.95, 0.0), 2: (89.95, 179.0)}
     assert CentreIndex(north).nearest((89.97, 120.0), 8.0, 1) == nearest_city((89.97, 120.0), north)
+
+
+@pytest.mark.parametrize(
+    ("item", "listing", "metres", "same"),
+    [
+        ("El Meco", "El Meco Archaeological Site", 39, True),
+        ("El Meco", "El Meco Archaeological Site", 151, False),
+        ("Andrés Quintana Roo Olympic Stadium", "Estadio Olímpico Andrés Quintana Roo", 27, True),
+        ("Goa State Central Library", "Goa State Museum", 121, False),  # two shared words, far
+        ("Puerto Cancún", "Off Road Games Cancun", 10, False),  # only the city's own name
+        ("Wat Pan Rat", "Contemporary Art Museum", 5, False),
+        ("Museum", "Contemporary Art Museum", 5, False),  # only a generic word
+    ],
+)
+def test_an_item_names_a_listing_by_all_words_or_by_two_words_on_the_spot(
+    item, listing, metres, same
+):
+    a, b = (name_words_of(name, "Cancún", SELECTION) for name in (item, listing))
+    assert names_listing(a, b, metres, RULES) is same
+
+
+def test_no_words_name_nothing():
+    nothing, meco = (name_words_of(name, "", SELECTION) for name in ("", "El Meco"))
+    assert not names_listing(nothing, nothing, 0, RULES)
+    assert not names_listing(nothing, meco, 0, RULES)

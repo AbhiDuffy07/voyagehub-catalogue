@@ -33,6 +33,9 @@ class NearbyRules:
     max_per_city: int
     same_place_km: float
     any_name_km: float
+    listing_photos_enabled: bool
+    listing_photo_max_m: int
+    listing_photo_shared_words_m: int
     cache_max_age_days: int
     budget_minutes: int
     chunk_cities: int
@@ -82,14 +85,20 @@ def load_nearby_rules(path: Path = NEARBY_RULES_PATH) -> NearbyRules:
         raise PipelineError(f"{source} needs an integer rules_version")
     geo = _table(document, "geosearch", source)
     places = _table(document, "places", source)
+    listing_photos = _table(document, "listing_photos", source)
     cache = _table(document, "cache", source)
     budget = _table(document, "budget", source)
     _reason(geo, "geosearch", source)
     _reason(places, "places", source)
+    _reason(listing_photos, "listing_photos", source)
     _reason(budget, "budget", source)
     enabled = geo.get("enabled")
     if not isinstance(enabled, bool):
         raise PipelineError(f"{source}: enabled needs true or false")
+    photos_enabled = listing_photos.get("enabled")
+    if not isinstance(photos_enabled, bool):
+        raise PipelineError(f"{source}: [listing_photos] enabled needs true or false")
+    photo_max_m = _number(listing_photos, "max_m", source, high=MAX_SEARCH_RADIUS_M)
     radius = _number(geo, "search_radius_m", source, high=MAX_SEARCH_RADIUS_M)
     name_free = _number(geo, "name_free_radius_m", source, high=radius, zero_ok=True)
     kinds = places.get("kinds")
@@ -112,6 +121,11 @@ def load_nearby_rules(path: Path = NEARBY_RULES_PATH) -> NearbyRules:
         max_per_city=_number(places, "max_per_city", source),
         same_place_km=float(_number(places, "same_place_km", source, whole=False)),
         any_name_km=float(_number(places, "any_name_km", source, whole=False, zero_ok=True)),
+        listing_photos_enabled=photos_enabled,
+        listing_photo_max_m=photo_max_m,
+        listing_photo_shared_words_m=_number(
+            listing_photos, "shared_words_max_m", source, high=photo_max_m, zero_ok=True
+        ),
         cache_max_age_days=_number(cache, "max_age_days", source),
         budget_minutes=_number(budget, "minutes", source, high=MAX_BUDGET_MINUTES),
         chunk_cities=_number(budget, "chunk_cities", source, high=MAX_CHUNK_CITIES),

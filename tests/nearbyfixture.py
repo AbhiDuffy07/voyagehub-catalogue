@@ -36,8 +36,9 @@ def clock_by_requests(*seen: list, start: float = 1_000_000.0):
 
 def geo_on() -> NearbyRules:
     """The committed rules with Commons geosearch switched on: the mechanism stays tested while
-    the committed rules keep it off (owner ruling 2026-11-25)."""
-    return replace(load_nearby_rules(), geosearch_enabled=True)
+    the committed rules keep it off (owner ruling 2026-11-25). Listing photos from Wikidata are off
+    here, so Hawa Mahal still needs geosearch."""
+    return replace(load_nearby_rules(), geosearch_enabled=True, listing_photos_enabled=False)
 
 
 SPRINGFIELD = (42.10, -72.59)

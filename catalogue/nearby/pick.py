@@ -19,6 +19,7 @@ from catalogue.photos.run import BLOCKING_FLAGS, _flags_for
 from catalogue.photos.select import SelectionRules, name_words, normalise_file_name
 from catalogue.publish.build import photo_of
 from catalogue.publish.hero import HeroRules
+from catalogue.publish.names import match_name
 
 Point = tuple[float, float]
 
@@ -165,6 +166,35 @@ def same_place(
         return True
     km = distance_km(point, known.point)
     return km <= rules.any_name_km or (km <= rules.same_place_km and bool(words & known.words))
+
+
+@dataclass(frozen=True, slots=True)
+class NameWords:
+    """A name's words without the city's own name: all of them, and the telling ones (without
+    generic words like "museum")."""
+
+    every: frozenset[str]
+    telling: frozenset[str]
+
+
+def name_words_of(name: str, city: str, selection: SelectionRules) -> NameWords:
+    return NameWords(
+        frozenset(match_name(name).split()) - frozenset(match_name(city).split()),
+        place_words(name, selection) - place_words(city, selection),
+    )
+
+
+def names_listing(item: NameWords, listing: NameWords, metres: float, rules: NearbyRules) -> bool:
+    """Whether a Wikidata item this far from a listing is the listing itself, by their names.
+    Stricter than `same_place`, which only decides that an item is not one more place: here the
+    item's photo is shown as the listing's. Generic words count when one name must hold the whole
+    other ("State Museum" is not "State Library"), but are never the only thing shared."""
+    shared = item.telling & listing.telling
+    if not shared or metres > rules.listing_photo_max_m:
+        return False
+    if item.every <= listing.every or listing.every <= item.every:
+        return True
+    return metres <= rules.listing_photo_shared_words_m and len(shared) >= 2
 
 
 def nearest_city(point: Point, centres: Mapping[int, Point]) -> int | None:

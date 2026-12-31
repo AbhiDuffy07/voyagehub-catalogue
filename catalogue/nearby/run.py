@@ -60,8 +60,11 @@ from catalogue.nearby.pick import (
     CentreIndex,
     GeoHit,
     KnownPlace,
+    NameWords,
     OtherPlace,
     accept_hits,
+    name_words_of,
+    names_listing,
     photo_problem,
     place_words,
     same_place,
@@ -118,7 +121,8 @@ class NearbyResult:
             [
                 f"cities assessed: {t['cities']}; short of photographed places: "
                 f"{t['short_cities']}",
-                f"extra places: {t['extra_places']} in {t['cities_with_extra_places']} cities",
+                f"extra places: {t['extra_places']} in {t['cities_with_extra_places']} cities; "
+                f"listings given the photo of their Wikidata item: {t['listing_photos']}",
                 (
                     f"places searched on Commons: {t['subjects']}; given a photo candidate: "
                     f"{t['subjects_with_candidate']}"
@@ -164,6 +168,25 @@ def _listing_point(
     else:
         point = _point(row.get("lat"), row.get("long"))
     return ("ok", point) if point else ("no_point", None)
+
+
+def _listing_of_item(
+    point: tuple[float, float],
+    words: NameWords,
+    places: list[tuple[Place, NameWords]],
+    rules: NearbyRules,
+) -> tuple[Place, float] | None:
+    """The listing a Wikidata item is, with their distance in metres: the nearest one it names."""
+    found = [
+        (distance_km(point, place.point) * 1000, place.page_id, place.ordinal, place)
+        for place, listing_words in places
+        if place.point
+        and names_listing(words, listing_words, distance_km(point, place.point) * 1000, rules)
+    ]
+    if not found:
+        return None
+    metres, _, _, place = min(found, key=lambda f: f[:3])
+    return place, metres
 
 
 # --- requests -----------------------------------------------------------------------------------
@@ -362,6 +385,7 @@ def _report(totals: Mapping[str, Any], dump_date: str, rules: NearbyRules) -> st
             f"- extra places from Wikidata: {totals['extra_places']} in "
             f"{totals['cities_with_extra_places']} cities (radius {rules.places_radius_km:g} km, "
             f"at most {rules.max_per_city} per city)",
+            f"- listings given the photo of the Wikidata item they are: {totals['listing_photos']}",
             (
                 f"- places searched on Commons: {totals['subjects']} (radius "
                 f"{rules.search_radius_m} m, name-free band {rules.name_free_radius_m} m); given "
@@ -556,6 +580,7 @@ def run_nearby(
     candidate_rows: list[dict[str, Any]] = []
     all_subjects: list[Place] = []
     with_candidate = 0
+    listing_photos = 0
 
     def checked_row(
         infos: Mapping[str, FileInfo], subject: Subject, title: str, source: str
@@ -566,10 +591,14 @@ def run_nearby(
         problem = photo_problem(info, _photo_shape(row), photo_rules, selection, hero)
         return (None, problem) if problem else (row, None)
 
+    def wants_photo(place: Place) -> bool:
+        key = (place.page_id, place.ordinal)
+        return place.qid is None and key not in photographed and key not in shared
+
     def process(chunk: list[int]) -> None:
         """Everything nearby does for these cities: their requests, checks and rows. A chunk is
         always finished once started; the time budget is looked at only between chunks."""
-        nonlocal with_candidate
+        nonlocal with_candidate, listing_photos
 
         # --- step 1: extra places from Wikidata -------------------------------------------------
         searched_cities = [pid for pid in chunk if pid in centres]
@@ -607,6 +636,7 @@ def run_nearby(
         )
 
         provisional: dict[int, list[tuple[str, ItemFacts, str, float]]] = {}
+        matched: dict[int, list[tuple[str, ItemFacts, Place, float]]] = {}
         for pid in searched_cities:
             city_item = items.get(destinations[pid].get("wikidata_id") or "")
             allowed = set(city_item.countries) if city_item else set()
@@ -626,6 +656,14 @@ def run_nearby(
                 if p.point
             ]
             kept: list[tuple[str, ItemFacts, str, float]] = []
+            matched[pid] = []
+            # as in step 2: the city's own name says nothing about which place an item is
+            city_name = str(cities[pid].get("title") or "")
+            own_places = [
+                (p, name_words_of(p.name, city_name, selection))
+                for p in places_by_city.get(pid, [])
+                if p.point and (p.page_id, p.ordinal) in owners
+            ]
             for qid, _dist in sorted(near.get(pid, []), key=rank):
                 item = items.get(qid)
                 if item is None:
@@ -640,8 +678,20 @@ def run_nearby(
                 if not item.image:
                     places_skipped["no_image"] += 1
                     continue
+                point = (item.coordinate.lat, item.coordinate.lon)
+                words = place_words(item.label, selection)
                 place_kind, _ = kind_of(item, kind_map)
-                if place_kind not in rules.kinds:
+                # the listing decides what kind of place it is, so any item kind will do
+                same = (
+                    _listing_of_item(
+                        point, name_words_of(item.label, city_name, selection), own_places, rules
+                    )
+                    if rules.listing_photos_enabled
+                    else None
+                )
+                if same is not None and not wants_photo(same[0]):
+                    same = None
+                if same is None and place_kind not in rules.kinds:
                     places_skipped["kind"] += 1
                     continue
                 if not allowed:
@@ -650,11 +700,12 @@ def run_nearby(
                 if not set(item.countries) & allowed:
                     places_skipped["other_country"] += 1
                     continue
-                point = (item.coordinate.lat, item.coordinate.lon)
                 if centre_index.nearest(point, rules.places_radius_km, pid) != pid:
                     places_skipped["nearer_other_city"] += 1
                     continue
-                words = place_words(item.label, selection)
+                if same is not None:
+                    matched[pid].append((qid, item, *same))
+                    continue
                 if any(same_place(point, words, qid, k, rules) for k in known):
                     places_skipped["same_as_listing"] += 1
                     continue
@@ -663,7 +714,10 @@ def run_nearby(
             provisional[pid] = kept
 
         p18_titles = {
-            f"File:{item.image}" for kept in provisional.values() for _, item, _, _ in kept
+            f"File:{entry[1].image}"
+            for by_city in (provisional, matched)
+            for entries in by_city.values()
+            for entry in entries
         }
 
         # --- step 2: Commons files near places without a photo ----------------------------------
@@ -741,6 +795,44 @@ def run_nearby(
 
         for pid in searched_cities:
             city = {**cities[pid]}
+            given: set[tuple[int, int]] = set()
+            for qid, item, place, metres in sorted(
+                matched[pid], key=lambda m: (m[3], int(m[0][1:]))
+            ):
+                title = f"File:{item.image}"
+                key = (place.page_id, place.ordinal)
+                if key in given:  # a nearer item gave it one
+                    places_skipped["same_as_listing"] += 1
+                    continue
+                if infos[title].title.removeprefix("File:") in used_files:
+                    places_skipped["photo_already_used"] += 1
+                    continue
+                subject = Subject(
+                    place.page_id,
+                    place.ordinal,
+                    "listing",
+                    place.listing_key,
+                    place.country_iso,
+                    qid,
+                    item.image,
+                )
+                row, problem = checked_row(infos, subject, title, "wikidata_p18")
+                if row is None:
+                    places_skipped[f"photo_{problem}"] += 1
+                    continue
+                used_files.add(row["commons_file"])
+                given.add(key)
+                listing_photos += 1
+                candidate_rows.append(
+                    {
+                        **row,
+                        "subject_name": place.name,
+                        "nearby_source": "wikidata_same_place",
+                        "nearby_distance_m": round(metres, 1),
+                        "nearby_named": True,
+                        "nearby_rules_version": rules.version,
+                    }
+                )
             taken = 0
             for qid, item, place_kind, centre_km in provisional[pid]:
                 if taken >= rules.max_per_city:
@@ -849,6 +941,7 @@ def run_nearby(
         "short_cities": len(short),
         "extra_places": len(place_rows),
         "cities_with_extra_places": len({r["owner_page_id"] for r in place_rows}),
+        "listing_photos": listing_photos,
         "geosearch_enabled": rules.geosearch_enabled,
         "budget_minutes": rules.budget_minutes,
         "cities_reached": len(ordered) - len(not_reached),
