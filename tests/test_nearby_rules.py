@@ -22,6 +22,11 @@ max_per_city = 10
 same_place_km = 0.15
 any_name_km = 0.04
 reason = "why"
+[listing_photos]
+enabled = true
+max_m = 150
+shared_words_max_m = 50
+reason = "why"
 [cache]
 max_age_days = 30
 [budget]
@@ -57,6 +62,8 @@ def test_a_good_file_loads_every_value(tmp_path):
     assert rules.kinds == frozenset({"sight", "museum"})
     assert rules.max_per_city == 10
     assert rules.same_place_km == 0.15 and rules.any_name_km == 0.04
+    assert rules.listing_photos_enabled is True
+    assert rules.listing_photo_max_m == 150 and rules.listing_photo_shared_words_m == 50
     assert rules.cache_max_age_days == 30
     assert rules.budget_minutes == 300 and rules.chunk_cities == 25
 
@@ -110,3 +117,18 @@ def test_bad_values_are_refused_with_the_file_name(tmp_path, old, new):
 def test_an_unreadable_file_is_a_safe_error(tmp_path):
     with pytest.raises(PipelineError):
         load_nearby_rules(write(tmp_path, "this is = = not toml"))
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("max_m = 150\nshared", "max_m = 151\nshared"),
+        ("shared_words_max_m = 50", "shared_words_max_m = 151"),
+        ("[listing_photos]\nenabled = true", '[listing_photos]\nenabled = "yes"'),
+        ("[listing_photos]", "[other]"),
+    ],
+)
+def test_bad_listing_photo_values_are_refused(tmp_path, old, new):
+    assert old in GOOD
+    with pytest.raises(PipelineError, match=r"nearby\.toml"):
+        load_nearby_rules(write(tmp_path, GOOD.replace(old, new, 1)))

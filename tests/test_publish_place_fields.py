@@ -108,9 +108,9 @@ def test_the_wikidata_label_of_each_place_reaches_the_merge(tmp_path, monkeypatc
     seen = []
     real = build.merge_places
 
-    def spy(places, rules, labels=None):
+    def spy(places, rules, labels=None, alts=None):
         seen.append(dict(labels or {}))
-        return real(places, rules, labels)
+        return real(places, rules, labels, alts)
 
     monkeypatch.setattr(build, "merge_places", spy)
     facts = [

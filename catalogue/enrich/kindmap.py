@@ -6,6 +6,8 @@ kind: the row keeps its raw P31 values, and the most common unmapped classes are
 
     [kinds]
     museum = ["Q33506"]
+
+[fallback_kinds] has the same form and is asked only when no class of a place is under [kinds].
 """
 
 import re
@@ -34,15 +36,23 @@ MAPPABLE_KINDS = frozenset(
 _QID = re.compile(r"Q[1-9][0-9]*")
 
 
-def load_kind_map(path: Path = KIND_MAP_PATH) -> dict[str, str]:
+def load_fallback_kinds(path: Path = KIND_MAP_PATH) -> dict[str, str]:
+    """Class Q-ID -> kind for a place with no class under [kinds]. A class in both is refused."""
+    fallback = load_kind_map(path, table_name="fallback_kinds")
+    if fallback.keys() & load_kind_map(path).keys():
+        raise PipelineError(f"{path.name}: a class is under both [kinds] and [fallback_kinds]")
+    return fallback
+
+
+def load_kind_map(path: Path = KIND_MAP_PATH, *, table_name: str = "kinds") -> dict[str, str]:
     """Class Q-ID -> kind. A class under two kinds, an unknown kind or a malformed ID is refused."""
     try:
         document = tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, tomllib.TOMLDecodeError):
         raise PipelineError(f"{path.name} could not be read as a TOML file") from None
-    table = document.get("kinds", {})
+    table = document.get(table_name, {})
     if not isinstance(table, dict):
-        raise PipelineError(f"{path.name}: [kinds] must be a table")
+        raise PipelineError(f"{path.name}: [{table_name}] must be a table")
     mapping: dict[str, str] = {}
     for kind, classes in table.items():
         if kind not in MAPPABLE_KINDS:

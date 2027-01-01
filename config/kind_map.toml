@@ -4,7 +4,7 @@
 # to two different kinds gets no kind and a `kind_ambiguous` flag; nothing picks between them.
 #
 # First pass, from the India run on dump 20261101 (kind_unmapped.csv, the 110 commonest classes).
-# Every Q-ID below is copied from that file, and its English label (the comment) is the label
+# Every Q-ID under [kinds] is copied from that file, and its English label (the comment) is the label
 # live Wikidata returned in that run. Classes that are not places visitors go to (railway
 # stations, hotels, towns, districts, airports, hospitals, colleges, ...) are deliberately left
 # out, and so are classes too broad to say anything (building, built structure, tower, lake,
@@ -12,7 +12,7 @@
 #
 # Allowed kinds: sight, museum, religious, fort_palace, park_nature, market, viewpoint,
 # neighbourhood, activity. ("other" is what an unmapped place is.) No class from the India list
-# was clearly a market, viewpoint or activity, so those have no entries yet.
+# was clearly a market or activity, so those have no entries yet.
 
 [kinds]
 religious = [
@@ -74,4 +74,52 @@ sight = [
     "Q1010155",   # ghat
     "Q853854",    # clock tower
     "Q53060",     # gate
+]
+
+# Used only when no class of a place is under [kinds]. Added 2026-12-31: the India list had no
+# castle, wat or aquarium, so sights of other countries got no kind. As a second step, not more
+# [kinds], because a castle that is also a museum would then have two kinds, so none (580 listings).
+# The labels were read live on 2026-11-29 (config/categories.toml). Bridges, streets, islands and
+# other broad classes stay out.
+[fallback_kinds]
+religious = [
+    "Q427287",    # wat
+    "Q5393308",   # Buddhist temple
+    "Q2680845",   # Chinese temple
+    "Q697295",    # shrine
+    "Q845945",    # Shinto shrine
+]
+museum = [
+    "Q756102",    # open-air museum
+    "Q787934",    # automobile museum
+    "Q819426",    # mining museum
+    "Q866133",    # university museum
+    "Q1595639",   # local museum
+    "Q1863818",   # maritime museum
+    "Q1970365",   # natural history museum
+    "Q2087181",   # historic house museum
+    "Q2398990",   # technology museum
+    "Q2516357",   # transport museum
+    "Q2772772",   # military museum
+    "Q3329412",   # archaeological museum
+    "Q4828724",   # aviation museum
+    "Q10624527",  # biographical museum
+    "Q12104174",  # ethnographic museum
+    "Q16735822",  # history museum
+]
+fort_palace = [
+    "Q23413",     # castle
+    "Q92026",     # Japanese castle
+    "Q751876",    # château
+    "Q17715832",  # castle ruin
+]
+park_nature = [
+    "Q179049",    # nature reserve
+]
+viewpoint = [
+    "Q1440300",   # observation tower
+]
+sight = [
+    "Q43501",     # zoo
+    "Q2281788",   # public aquarium
 ]

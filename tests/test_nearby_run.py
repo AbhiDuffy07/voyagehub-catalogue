@@ -460,3 +460,70 @@ def test_cities_are_processed_in_priority_order(client, tmp_path):
     folders = build(tmp_path, world=True, summaries=(2, 3))
     result = run(client, folders, wd, rules=_budget(), clock=clock_by_requests(wd))
     assert _manifest(result)["cities_not_reached"] == [1]
+
+
+# --- a Wikidata item that is a listing without a photo -------------------------------------------
+
+
+def _with_listing_photos(**changes):
+    return replace(load_nearby_rules(), listing_photos_enabled=True, **changes)
+
+
+def _listing_photos(result):
+    return [
+        c
+        for c in rows(result.output_dir / "nearby_candidates.jsonl")
+        if c["nearby_source"] == "wikidata_same_place"
+    ]
+
+
+@respx.mock
+def test_a_listing_without_a_photo_gets_the_image_of_the_item_it_is(client, tmp_path):
+    result = run(client, build(tmp_path), rules=_with_listing_photos())
+    [row] = _listing_photos(result)
+    assert (row["page_id"], row["ordinal"], row["listing_key"]) == (1, 1, "see:hawa-mahal")
+    assert row["commons_file"] == "Hawa Mahal P18.jpg" and row["usable"] is True
+    assert row["sources"] == ["wikidata_p18"] and row["wikidata_id"] == "Q2002"
+    assert row["subject_name"] == "Hawa Mahal" and row["nearby_named"] is True
+    assert row["nearby_distance_m"] == pytest.approx(30, abs=0.5)
+    # it is the listing's photo, not one more place
+    names = [p["name"] for p in rows(result.output_dir / "nearby_places.jsonl")]
+    assert names == ["Albert Hall Museum", "Galta Ji"]
+    assert result.totals["listing_photos"] == 1
+    assert "same_as_listing" not in result.totals["places_skipped"]
+    assert "listings given the photo" in (result.output_dir / "report.md").read_text("utf-8")
+
+
+@respx.mock
+def test_listing_photos_can_be_switched_off(client, tmp_path):
+    rules = replace(load_nearby_rules(), listing_photos_enabled=False)
+    result = run(client, build(tmp_path), rules=rules)
+    assert _listing_photos(result) == [] and result.totals["listing_photos"] == 0
+    assert result.totals["places_skipped"]["same_as_listing"] == 1
+
+
+@respx.mock
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"wikidata": "Q777"},  # the listing says which item it is: another one
+        {"kind": "eat"},
+        {"quality_flags": ["own_geo_invalid"]},  # a point nobody trusts
+        {"name": "Palace of Winds"},
+    ],
+)
+def test_a_listing_with_an_id_another_kind_or_no_name_match_gets_nothing(client, tmp_path, changed):
+    folders = build(tmp_path)
+    source = rows(folders["listings_folder"] / "listings.jsonl")
+    _rewrite_listings(folders, [{**source[0], **changed}, *source[1:]])
+    assert _listing_photos(run(client, folders, rules=_with_listing_photos())) == []
+
+
+@respx.mock
+def test_a_nearer_listing_that_has_the_photo_already_keeps_the_item(client, tmp_path):
+    folders = build(tmp_path)
+    source = rows(folders["listings_folder"] / "listings.jsonl")
+    nearer = {**source[1], "name": "Hawa Mahal palace", "lat": str(north(HAWA, 30)[0])}
+    nearer["long"] = str(HAWA[1])  # City Palace's row (photographed), now on the item's own spot
+    _rewrite_listings(folders, [source[0], nearer, *source[2:]])
+    assert _listing_photos(run(client, folders, rules=_with_listing_photos())) == []

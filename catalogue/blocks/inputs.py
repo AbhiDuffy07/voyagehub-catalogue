@@ -15,6 +15,7 @@ from typing import Any
 from catalogue.blocks.model import Stop
 from catalogue.blocks.rules import BlockRules
 from catalogue.enrich.inputs import _rows, _sha256, verify_enrich_output
+from catalogue.enrich.kindmap import load_kind_map
 from catalogue.errors import PipelineError
 from catalogue.listings.city_overrides import (
     CityOverrides,
@@ -22,6 +23,7 @@ from catalogue.listings.city_overrides import (
     override_article,
     override_listings,
 )
+from catalogue.publish.categories import load_categories
 
 LISTINGS_FILE = "listings.jsonl"
 FACTS_FILE = "listing_facts.jsonl"
@@ -152,6 +154,12 @@ def _read_slugs(path: Path) -> dict[int, tuple[str, str]]:
         return {int(k): (v["slug"], v["title"]) for k, v in entries.items()}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise PipelineError(f"{path.name} could not be read; it is the slug registry") from None
+
+
+def _visitor_classes() -> frozenset[str]:
+    """Wikidata classes that say an item is something to see, whatever else it is."""
+    categories = load_categories()
+    return frozenset(load_kind_map()) | frozenset(categories.class_to_category) | categories.weak
 
 
 def _subarticle_stops(
@@ -293,6 +301,7 @@ def read_stops(
     stops: list[Stop] = []
     owners: dict[int, tuple[str, str]] = {}
     excluded: Counter = Counter()
+    visitor = _visitor_classes()
     for row in override_listings(_rows(listings_folder / LISTINGS_FILE), overrides):
         try:
             key = (row["page_id"], row["ordinal"])
@@ -308,6 +317,10 @@ def read_stops(
                 excluded["duplicate"] += 1
             elif not name:
                 excluded["no_name"] += 1
+            elif (
+                classes := set((fact or {}).get("instance_of") or [])
+            ) & rules.not_a_place and not classes & visitor:
+                excluded["not_a_place"] += 1
             elif rules.blocked_flags & (
                 set((fact or {}).get("flags") or []) | set(row["quality_flags"] or [])
             ):

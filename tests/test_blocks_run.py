@@ -119,7 +119,7 @@ def test_end_to_end_files_totals_and_determinism(tmp_path):
     first = run(folders, tmp_path)
     folder = first.output_dir
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["rules_version"] == 2 and manifest["country_filter"] == "IN"
+    assert manifest["rules_version"] == 3 and manifest["country_filter"] == "IN"
     names = {
         "areas.jsonl",
         "area_travel.jsonl",
@@ -135,7 +135,7 @@ def test_end_to_end_files_totals_and_determinism(tmp_path):
         assert sha(folder / name) == digest
     blocks = [json.loads(x) for x in (folder / "day_blocks.jsonl").read_text("utf-8").splitlines()]
     assert blocks and all(b["status"] == "draft" and b["method"] == "estimate" for b in blocks)
-    assert all(b["rules_version"] == 2 and b["owner_slug"] in {"jaipur", "agra"} for b in blocks)
+    assert all(b["rules_version"] == 3 and b["owner_slug"] in {"jaipur", "agra"} for b in blocks)
     before = {n: (folder / n).read_bytes() for n in names}
     second = run(folders, tmp_path)
     assert {n: (second.output_dir / n).read_bytes() for n in names} == before
@@ -406,3 +406,27 @@ def test_a_borough_stop_belongs_to_its_hub_city_and_a_country_typed_owner_is_pla
         "New York City",
     )
     assert by_name["Island Place"].owner_id == 32831 and not excluded
+
+
+@pytest.mark.parametrize(
+    ("classes", "kept"),
+    [
+        (["Q7540126", "Q43229"], False),  # headquarters + organization: the World Heritage Centre
+        (["Q3917681"], False),  # embassy
+        (["Q132241"], False),  # festival
+        (["Q476028"], False),  # association football club
+        (["Q7540126", "Q33506"], True),  # a museum in a headquarters is a museum
+        (["Q476028", "Q483110"], True),  # a club item that is also its stadium
+        (["Q3917681", "Q210272"], True),  # a protected building
+        (["Q43229"], True),  # an organization alone says nothing: often a real museum
+        ([], True),
+        (None, True),
+    ],
+)
+def test_a_listing_wikidata_calls_something_other_than_a_place_is_no_stop(tmp_path, classes, kept):
+    rows = [listing_row(1, "Thing"), listing_row(2, "Museum", km_north=0.2)]
+    facts = [fact_row(rows[0]) | {"instance_of": classes}, fact_row(rows[1], kind="museum")]
+    lis, enr, pho = world(tmp_path, rows, facts)
+    stops, excluded = read_stops(lis, enr, pho, "IN", RULES)
+    assert ("Thing" in {s.name for s in stops}) is kept
+    assert excluded == ({} if kept else {"not_a_place": 1})

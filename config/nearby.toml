@@ -5,7 +5,7 @@
 # file (the "short" line is config/readiness_rules.toml's min_photographed_places). Change a value
 # only together with its reason, and bump rules_version (rows carry it).
 
-rules_version = 4
+rules_version = 5
 
 [geosearch]
 # false: no Commons geosearch at all; only Wikidata extra places (step 1) add photographed places.
@@ -62,6 +62,19 @@ label, one image that passes every photo check, a mapped visitor kind, the city'
 it must be nearer to this city's centre than to any other city's (cities have no boundary in the \
 data, only a point). Items that are Wikivoyage destinations or already a listing are never added. \
 Prices and hours are never filled: an extra place has none, flagged unknown."""
+
+[listing_photos]
+# A Wikidata item near the city that is a see or do listing with no photo and no Wikidata id gives
+# that listing its image, instead of being skipped as "same as a listing".
+enabled = true
+# Same place: within max_m, and all name words of one are in the other's; or within
+# shared_words_max_m with two words in common. The city's own name never counts.
+max_m = 150
+shared_words_max_m = 50
+reason = """Owner approval 2026-12-31. Cancun failed readiness by its photos while the image of \
+"El Meco" was thrown away because the listing "El Meco Archaeological Site" (no photo) exists. In \
+the India cache this gives about 150 listings a photo. Two shared words are only trusted on the \
+spot: at 121 m they joined the Goa State Museum to the Goa State Central Library."""
 
 [cache]
 # Successful API replies are kept under out/cache/ and reused for this many days.

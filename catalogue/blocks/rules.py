@@ -1,5 +1,6 @@
 """`config/block_rules.toml` and `config/durations.toml`: the numbers B8 uses, with reasons."""
 
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -11,6 +12,7 @@ from catalogue.photos.select import _number, _reason, _strings, _table
 _CONFIG = Path(__file__).resolve().parent.parent.parent / "config"
 BLOCK_RULES_PATH = _CONFIG / "block_rules.toml"
 DURATIONS_PATH = _CONFIG / "durations.toml"
+_QID = re.compile(r"Q[1-9][0-9]*")
 SLOT_NAMES = ("morning", "afternoon", "full_day")
 
 
@@ -51,6 +53,7 @@ class BlockRules:
     owner_types: tuple[str, ...]
     sections: tuple[str, ...]
     blocked_flags: frozenset[str]
+    not_a_place: frozenset[str]  # Wikidata classes that are no place to visit
     shared_coordinate_names: int
     travel: TravelRules
     areas: AreaRules
@@ -140,6 +143,7 @@ def load_block_rules(
     travel = _table(document, "travel", source)
     areas = _table(document, "areas", source)
     subarticles = _table(document, "subarticles", source)
+    not_a_place = _table(document, "not_a_place", source)
     blocks = _table(document, "blocks", source)
     hours = _table(document, "hours", source)
     slots = _table(document, "slots", source)
@@ -149,6 +153,7 @@ def load_block_rules(
         owner_types=tuple(_strings(eligible, "owner_types", source)),
         sections=tuple(_strings(eligible, "sections", source)),
         blocked_flags=frozenset(_strings(eligible, "blocked_flags", source)),
+        not_a_place=frozenset(_strings(not_a_place, "classes", source)),
         shared_coordinate_names=_number(eligible, "shared_coordinate_names", source, whole=True),
         travel=TravelRules(
             detour_factor=_number(travel, "detour_factor", source),
@@ -178,6 +183,7 @@ def load_block_rules(
             name: _reason(table, source, name)
             for name, table in (
                 ("eligible", eligible),
+                ("not_a_place", not_a_place),
                 ("travel", travel),
                 ("areas", areas),
                 ("subarticles", subarticles),
@@ -191,6 +197,8 @@ def load_block_rules(
         unesco_duration=unesco_duration,
         duration_reasons=duration_reasons,
     )
+    if not all(_QID.fullmatch(q) for q in rules.not_a_place):
+        raise PipelineError(f"{source}: not_a_place needs Wikidata ids like Q123")
     if rules.blocks.full_day_minutes < rules.blocks.half_day_minutes:
         raise PipelineError(f"{source}: full_day_minutes must be at least half_day_minutes")
     if rules.blocks.min_stops < 2 or rules.blocks.min_stops > rules.blocks.max_stops:
